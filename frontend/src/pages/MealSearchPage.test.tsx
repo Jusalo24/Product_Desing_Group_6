@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -19,6 +25,33 @@ const meal = {
     { name: "penne rigate", measure: "1 pound" },
     { name: "olive oil", measure: null },
   ],
+  nutritionPreview: {
+    energyKcal: 850,
+    proteinG: 16.5,
+    carbohydratesG: 100,
+    fatG: 20,
+    fiberG: 12,
+    sugarsG: 8,
+    saturatedFatG: 5,
+    saltG: 2,
+    completeFor: {
+      energyKcal: true,
+      proteinG: true,
+      carbohydratesG: true,
+      fatG: true,
+      fiberG: true,
+      sugarsG: true,
+      saturatedFatG: true,
+      saltG: true,
+    },
+    coverage: {
+      total_ingredients: 2,
+      included_ingredients: 2,
+      negligible_ingredients: 0,
+      ratio: 1,
+    },
+    status: "complete",
+  },
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -56,6 +89,15 @@ describe("MealSearchPage", () => {
     const { container } = renderPage(`/?q=${encodeURIComponent("chicken & rice")}`);
 
     expect(await screen.findByRole("heading", { name: meal.name })).toBeVisible();
+    await user.click(screen.getByText("Filter by nutrition"));
+    expect(
+      screen.getByText(/Estimate for whole recipe: 850 kcal/),
+    ).toBeVisible();
+    expect(screen.getByText(/16\.5 g protein/)).toBeVisible();
+    expect(screen.getByText("No limit")).toBeVisible();
+    expect(
+      screen.getByLabelText("Minimum protein per recipe (g)"),
+    ).toHaveAttribute("aria-valuetext", "No minimum");
     const [requestedUrl] = fetchMock.mock.calls[0];
     expect(new URL(String(requestedUrl)).pathname).toBe("/api/meals/search");
     expect(new URL(String(requestedUrl)).searchParams.get("q")).toBe(
@@ -90,6 +132,134 @@ describe("MealSearchPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "No recipes found.",
     );
+  });
+
+  it("filters by whole-recipe nutrition and excludes partial estimates", async () => {
+    const highProteinMeal = {
+      ...meal,
+      id: "52772",
+      name: "High Protein Penne",
+      nutritionPreview: {
+        ...meal.nutritionPreview,
+        energyKcal: 550,
+        proteinG: 35,
+      },
+    };
+    const partialMeal = {
+      ...meal,
+      id: "52773",
+      name: "Partially Matched Penne",
+      nutritionPreview: {
+        ...meal.nutritionPreview,
+        energyKcal: 300,
+        proteinG: 50,
+        completeFor: {
+          ...meal.nutritionPreview.completeFor,
+          energyKcal: false,
+          proteinG: false,
+        },
+        coverage: {
+          ...meal.nutritionPreview.coverage,
+          included_ingredients: 1,
+          ratio: 0.5,
+        },
+        status: "partial" as const,
+      },
+    };
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse([meal, highProteinMeal, partialMeal]),
+    );
+    renderPage();
+
+    await screen.findByRole("heading", { name: meal.name });
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Filter by nutrition"));
+    expect(
+      screen.getByText(/Partial estimate for whole recipe/),
+    ).toBeVisible();
+    fireEvent.change(
+      screen.getByLabelText("Maximum calories per recipe"),
+      { target: { value: "600" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText("Minimum protein per recipe (g)"),
+      { target: { value: "30" } },
+    );
+    expect(screen.getByText("≤ 600 kcal")).toBeVisible();
+    expect(screen.getByText("≥ 30 g")).toBeVisible();
+    expect(screen.getByText("Filter by nutrition (2 active)")).toBeVisible();
+
+    expect(
+      screen.getByRole("heading", { name: highProteinMeal.name }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: meal.name }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: partialMeal.name }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("filters by advanced nutrients using that nutrient's own coverage", async () => {
+    const highFiberMeal = {
+      ...meal,
+      id: "52774",
+      name: "High Fiber Penne",
+      nutritionPreview: {
+        ...meal.nutritionPreview,
+        proteinG: null,
+        fiberG: 25,
+        completeFor: {
+          ...meal.nutritionPreview.completeFor,
+          proteinG: false,
+        },
+        coverage: {
+          ...meal.nutritionPreview.coverage,
+          included_ingredients: 1,
+          ratio: 0.5,
+        },
+        status: "partial" as const,
+      },
+    };
+    const incompleteFiberMeal = {
+      ...meal,
+      id: "52775",
+      name: "Incomplete Fiber Data",
+      nutritionPreview: {
+        ...meal.nutritionPreview,
+        fiberG: 50,
+        completeFor: {
+          ...meal.nutritionPreview.completeFor,
+          fiberG: false,
+        },
+      },
+    };
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse([meal, highFiberMeal, incompleteFiberMeal]),
+    );
+    renderPage();
+    const user = userEvent.setup();
+
+    await screen.findByRole("heading", { name: meal.name });
+    await user.click(screen.getByText("Filter by nutrition"));
+    fireEvent.change(
+      screen.getByLabelText("Minimum fiber per recipe"),
+      { target: { value: "20" } },
+    );
+
+    expect(screen.getByText("≥ 20 g")).toBeVisible();
+    expect(screen.getByText("Filter by nutrition (1 active)")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: highFiberMeal.name }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: meal.name }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: incompleteFiberMeal.name }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByText("Advanced nutrition details"));
+    expect(screen.getByText("Fiber: 25 g")).toBeVisible();
   });
 
   it("saves the selected meal and navigates to its recipe", async () => {

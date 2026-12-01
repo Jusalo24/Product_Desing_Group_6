@@ -2,6 +2,117 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 
+type MealNutrientKey =
+  | "energyKcal"
+  | "proteinG"
+  | "carbohydratesG"
+  | "fatG"
+  | "fiberG"
+  | "sugarsG"
+  | "saturatedFatG"
+  | "saltG";
+
+type AdvancedNutrientKey = Exclude<MealNutrientKey, "energyKcal" | "proteinG">;
+
+type MealNutritionPreview = {
+  energyKcal: number | null;
+  proteinG: number | null;
+  carbohydratesG: number | null;
+  fatG: number | null;
+  fiberG: number | null;
+  sugarsG: number | null;
+  saturatedFatG: number | null;
+  saltG: number | null;
+  completeFor: Record<MealNutrientKey, boolean>;
+  coverage: {
+    total_ingredients: number;
+    included_ingredients: number;
+    negligible_ingredients: number;
+    ratio: number;
+  };
+  status: "complete" | "partial" | "unavailable";
+};
+
+type AdvancedNutrientFilter = {
+  key: AdvancedNutrientKey;
+  label: string;
+  nutrientLabel: string;
+  direction: "maximum" | "minimum";
+  upperBound: number;
+  step: number;
+};
+
+const MEAL_NUTRIENT_KEYS: MealNutrientKey[] = [
+  "energyKcal",
+  "proteinG",
+  "carbohydratesG",
+  "fatG",
+  "fiberG",
+  "sugarsG",
+  "saturatedFatG",
+  "saltG",
+];
+
+const ADVANCED_NUTRIENT_FILTERS: AdvancedNutrientFilter[] = [
+  {
+    key: "carbohydratesG",
+    label: "Maximum carbohydrates per recipe",
+    nutrientLabel: "Carbohydrates",
+    direction: "maximum",
+    upperBound: 600,
+    step: 10,
+  },
+  {
+    key: "fatG",
+    label: "Maximum total fat per recipe",
+    nutrientLabel: "Total fat",
+    direction: "maximum",
+    upperBound: 300,
+    step: 5,
+  },
+  {
+    key: "fiberG",
+    label: "Minimum fiber per recipe",
+    nutrientLabel: "Fiber",
+    direction: "minimum",
+    upperBound: 100,
+    step: 5,
+  },
+  {
+    key: "sugarsG",
+    label: "Maximum sugars per recipe",
+    nutrientLabel: "Sugars",
+    direction: "maximum",
+    upperBound: 300,
+    step: 10,
+  },
+  {
+    key: "saturatedFatG",
+    label: "Maximum saturated fat per recipe",
+    nutrientLabel: "Saturated fat",
+    direction: "maximum",
+    upperBound: 100,
+    step: 5,
+  },
+  {
+    key: "saltG",
+    label: "Maximum salt per recipe",
+    nutrientLabel: "Salt",
+    direction: "maximum",
+    upperBound: 50,
+    step: 1,
+  },
+];
+
+const INITIAL_ADVANCED_NUTRIENT_FILTERS: Record<AdvancedNutrientKey, number> = {
+  carbohydratesG: 600,
+  fatG: 300,
+  fiberG: 0,
+  sugarsG: 300,
+  saturatedFatG: 100,
+  saltG: 50,
+};
+
 type Meal = {
   id: string;
   name: string;
@@ -14,6 +125,7 @@ type Meal = {
   sourceUrl: string | null;
   creativeCommonsConfirmed: string | null;
   ingredients: RecipeIngredient[];
+  nutritionPreview: MealNutritionPreview;
 };
 
 type RecipeIngredient = {
@@ -27,6 +139,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isOptionalText(value: unknown): value is string | null {
   return value === null || typeof value === "string";
+}
+
+function isNutritionPreview(value: unknown): value is MealNutritionPreview {
+  if (
+    !isRecord(value) ||
+    !isRecord(value.coverage) ||
+    !isRecord(value.completeFor)
+  ) {
+    return false;
+  }
+  const { coverage, completeFor } = value;
+  return (
+    MEAL_NUTRIENT_KEYS.every((key) => {
+      const nutrient = value[key];
+      return (
+        (nutrient === null ||
+          (typeof nutrient === "number" && Number.isFinite(nutrient))) &&
+        typeof completeFor[key] === "boolean"
+      );
+    }) &&
+    typeof coverage.total_ingredients === "number" &&
+    Number.isInteger(coverage.total_ingredients) &&
+    coverage.total_ingredients >= 0 &&
+    typeof coverage.included_ingredients === "number" &&
+    Number.isInteger(coverage.included_ingredients) &&
+    coverage.included_ingredients >= 0 &&
+    typeof coverage.negligible_ingredients === "number" &&
+    Number.isInteger(coverage.negligible_ingredients) &&
+    typeof coverage.ratio === "number" &&
+    Number.isFinite(coverage.ratio) &&
+    coverage.ratio >= 0 &&
+    coverage.ratio <= 1 &&
+    (value.status === "complete" ||
+      value.status === "partial" ||
+      value.status === "unavailable")
+  );
 }
 
 function isMeal(value: unknown): value is Meal {
@@ -50,7 +198,75 @@ function isMeal(value: unknown): value is Meal {
         isRecord(ingredient) &&
         typeof ingredient.name === "string" &&
         isOptionalText(ingredient.measure),
-    )
+    ) &&
+    isNutritionPreview(value.nutritionPreview)
+  );
+}
+
+function getNutritionLabel(preview: MealNutritionPreview): string {
+  if (preview.status === "unavailable") {
+    return "Fineli nutrition estimate unavailable";
+  }
+  const energy =
+    preview.energyKcal === null
+      ? "calories unavailable"
+      : `${Math.round(preview.energyKcal)} kcal`;
+  const protein =
+    preview.proteinG === null
+      ? "protein unavailable"
+      : `${preview.proteinG.toFixed(1)} g protein`;
+  return `${preview.status === "partial" ? "Partial estimate" : "Estimate"} for whole recipe: ${energy} · ${protein}`;
+}
+
+function getCoverageLabel(preview: MealNutritionPreview): string {
+  const measurableIngredients =
+    preview.coverage.total_ingredients -
+    preview.coverage.negligible_ingredients;
+  if (measurableIngredients === 0) return "No measurable ingredients listed";
+  return `${preview.coverage.included_ingredients}/${measurableIngredients} measurable ingredients covered · ${Math.round(preview.coverage.ratio * 100)}%`;
+}
+
+function matchesNutrientFilter(
+  preview: MealNutritionPreview,
+  key: MealNutrientKey,
+  bound: number,
+  direction: "maximum" | "minimum",
+): boolean {
+  const value = preview[key];
+  if (!preview.completeFor[key] || value === null) return false;
+  return direction === "maximum" ? value <= bound : value >= bound;
+}
+
+function formatNutrientValue(value: number): string {
+  return Number(value.toFixed(2)).toString();
+}
+
+function AdvancedNutritionDetails({
+  preview,
+}: {
+  preview: MealNutritionPreview;
+}) {
+  return (
+    <details className="advanced-nutrition-details">
+      <summary>Advanced nutrition details</summary>
+      <ul>
+        {ADVANCED_NUTRIENT_FILTERS.map((filter) => {
+          const value = preview[filter.key];
+          return (
+            <li key={filter.key}>
+              {filter.nutrientLabel}:{" "}
+              {value === null
+                ? "Unavailable"
+                : `${formatNutrientValue(value)} g${
+                    preview.completeFor[filter.key]
+                      ? ""
+                      : " (partial; not filterable)"
+                  }`}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 
@@ -86,6 +302,9 @@ const FEATURED_RECIPES = [
   },
 ];
 
+const MAX_RECIPE_CALORIES = 3000;
+const MAX_RECIPE_PROTEIN_G = 200;
+
 export default function MealSearchPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -96,6 +315,56 @@ export default function MealSearchPage() {
   const [error, setError] = useState("");
   const [savingMealId, setSavingMealId] = useState<string | null>(null);
   const [saveError, setSaveError] = useState("");
+  const [maxCalories, setMaxCalories] = useState(MAX_RECIPE_CALORIES);
+  const [minProtein, setMinProtein] = useState(0);
+  const [advancedNutrientFilters, setAdvancedNutrientFilters] = useState(
+    INITIAL_ADVANCED_NUTRIENT_FILTERS,
+  );
+
+  const activeAdvancedFilterCount = ADVANCED_NUTRIENT_FILTERS.filter(
+    (filter) => {
+      const value = advancedNutrientFilters[filter.key];
+      return filter.direction === "maximum"
+        ? value < filter.upperBound
+        : value > 0;
+    },
+  ).length;
+  const activeNutritionFilterCount =
+    Number(maxCalories < MAX_RECIPE_CALORIES) +
+    Number(minProtein > 0) +
+    activeAdvancedFilterCount;
+  const hasNutritionFilters = activeNutritionFilterCount > 0;
+  const visibleMeals = meals.filter((meal) => {
+    const preview = meal.nutritionPreview;
+    if (
+      maxCalories < MAX_RECIPE_CALORIES &&
+      !matchesNutrientFilter(preview, "energyKcal", maxCalories, "maximum")
+    ) {
+      return false;
+    }
+    if (
+      minProtein > 0 &&
+      !matchesNutrientFilter(preview, "proteinG", minProtein, "minimum")
+    ) {
+      return false;
+    }
+    return ADVANCED_NUTRIENT_FILTERS.every((filter) => {
+      const bound = advancedNutrientFilters[filter.key];
+      const isActive =
+        filter.direction === "maximum"
+          ? bound < filter.upperBound
+          : bound > 0;
+      return (
+        !isActive ||
+        matchesNutrientFilter(
+          preview,
+          filter.key,
+          bound,
+          filter.direction,
+        )
+      );
+    });
+  });
 
   async function saveSelectedMeal() {
     if (!selectedMeal) return;
@@ -204,6 +473,107 @@ export default function MealSearchPage() {
         <span>Results for “{query}”</span>
       </h1>
 
+      <details
+        className="nutrition-filters panel"
+        aria-label="Fineli nutrition filters"
+      >
+        <summary>
+          Filter by nutrition
+          {hasNutritionFilters ? ` (${activeNutritionFilterCount} active)` : ""}
+        </summary>
+        <p className="muted-copy">
+          Filters use estimated totals for the whole recipe. Each active filter
+          requires complete Fineli coverage for that nutrient. Ingredient
+          amounts may be estimated from TheMealDB measures.
+        </p>
+        <div className="nutrition-filters__fields">
+          <label>
+            Maximum calories per recipe
+            <input
+              type="range"
+              min="0"
+              max={MAX_RECIPE_CALORIES}
+              step="50"
+              aria-label="Maximum calories per recipe"
+              aria-valuetext={
+                maxCalories === MAX_RECIPE_CALORIES
+                  ? "No limit"
+                  : `Maximum ${maxCalories} kilocalories`
+              }
+              value={maxCalories}
+              onChange={(event) => setMaxCalories(Number(event.target.value))}
+            />
+            <span className="nutrition-filters__value" aria-live="polite">
+              {maxCalories === MAX_RECIPE_CALORIES
+                ? "No limit"
+                : `≤ ${maxCalories} kcal`}
+            </span>
+          </label>
+          <label>
+            Minimum protein per recipe (g)
+            <input
+              type="range"
+              min="0"
+              max={MAX_RECIPE_PROTEIN_G}
+              step="5"
+              aria-label="Minimum protein per recipe (g)"
+              aria-valuetext={
+                minProtein === 0
+                  ? "No minimum"
+                  : `Minimum ${minProtein} grams of protein`
+              }
+              value={minProtein}
+              onChange={(event) => setMinProtein(Number(event.target.value))}
+            />
+            <span className="nutrition-filters__value" aria-live="polite">
+              {minProtein === 0 ? "No minimum" : `≥ ${minProtein} g`}
+            </span>
+          </label>
+          {ADVANCED_NUTRIENT_FILTERS.map((filter) => {
+            const value = advancedNutrientFilters[filter.key];
+            const inactive =
+              filter.direction === "maximum"
+                ? value === filter.upperBound
+                : value === 0;
+            const directionLabel =
+              filter.direction === "maximum" ? "Maximum" : "Minimum";
+            return (
+              <label key={filter.key}>
+                {filter.label}
+                <input
+                  type="range"
+                  min="0"
+                  max={filter.upperBound}
+                  step={filter.step}
+                  aria-label={filter.label}
+                  aria-valuetext={
+                    inactive
+                      ? filter.direction === "maximum"
+                        ? "No maximum"
+                        : "No minimum"
+                      : `${directionLabel} ${value} grams`
+                  }
+                  value={value}
+                  onChange={(event) =>
+                    setAdvancedNutrientFilters((current) => ({
+                      ...current,
+                      [filter.key]: Number(event.target.value),
+                    }))
+                  }
+                />
+                <span className="nutrition-filters__value" aria-live="polite">
+                  {inactive
+                    ? filter.direction === "maximum"
+                      ? "No maximum"
+                      : "No minimum"
+                    : `${filter.direction === "maximum" ? "≤" : "≥"} ${value} g`}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </details>
+
       {loading && <p role="status">Loading...</p>}
       {error && <p role="alert">{error}</p>}
 
@@ -219,6 +589,12 @@ export default function MealSearchPage() {
               .filter(Boolean)
               .join(" · ")}
           </p>
+          <p className="nutrition-preview">
+            {getNutritionLabel(selectedMeal.nutritionPreview)}
+            <br />
+            {getCoverageLabel(selectedMeal.nutritionPreview)}
+          </p>
+          <AdvancedNutritionDetails preview={selectedMeal.nutritionPreview} />
           <p>
             <a
               href={`https://www.themealdb.com/meal/${encodeURIComponent(selectedMeal.id)}`}
@@ -282,7 +658,7 @@ export default function MealSearchPage() {
       )}
 
       <section aria-label="Search results" className="feature-grid">
-        {meals.map((meal) => (
+        {visibleMeals.map((meal) => (
           <article key={meal.id} className="feature-card">
             {meal.imageUrl ? (
               <img
@@ -300,6 +676,12 @@ export default function MealSearchPage() {
             <p className="feature-card__meta">
               {[meal.category, meal.area].filter(Boolean).join(" · ")}
             </p>
+            <p className="feature-card__meta nutrition-preview">
+              {getNutritionLabel(meal.nutritionPreview)}
+              <br />
+              {getCoverageLabel(meal.nutritionPreview)}
+            </p>
+            <AdvancedNutritionDetails preview={meal.nutritionPreview} />
             <button
               type="button"
               className="button secondary"
@@ -310,11 +692,27 @@ export default function MealSearchPage() {
           </article>
         ))}
       </section>
+      {hasNutritionFilters &&
+        meals.length > 0 &&
+        visibleMeals.length === 0 && (
+          <p role="status">
+            No recipes match these limits with complete coverage for the
+            selected nutrient filters.
+          </p>
+        )}
 
       <footer className="source-note">
         Recipe data and imagery:{" "}
         <a href="https://www.themealdb.com/" target="_blank" rel="noreferrer">
           TheMealDB
+        </a>
+        . Nutrition data:{" "}
+        <a
+          href="https://fineli.fi/fineli/en/open-data"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Fineli (THL), release 20.0, CC BY 4.0
         </a>
         .
       </footer>

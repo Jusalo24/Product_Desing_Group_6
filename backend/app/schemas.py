@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -163,3 +164,57 @@ class ExternalMeal(BaseModel):
 class ExternalMealList(BaseModel):
     meals: list[ExternalMeal]
     source: SourceInfo
+
+
+class MealSearchNutrientCompleteness(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    energy_kcal: bool = Field(alias="energyKcal")
+    protein_g: bool = Field(alias="proteinG")
+    carbohydrates_g: bool = Field(alias="carbohydratesG")
+    fat_g: bool = Field(alias="fatG")
+    fiber_g: bool = Field(alias="fiberG")
+    sugars_g: bool = Field(alias="sugarsG")
+    saturated_fat_g: bool = Field(alias="saturatedFatG")
+    salt_g: bool = Field(alias="saltG")
+
+
+class MealSearchNutritionPreview(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    energy_kcal: float | None = Field(default=None, alias="energyKcal")
+    protein_g: float | None = Field(default=None, alias="proteinG")
+    carbohydrates_g: float | None = Field(default=None, alias="carbohydratesG")
+    fat_g: float | None = Field(default=None, alias="fatG")
+    fiber_g: float | None = Field(default=None, alias="fiberG")
+    sugars_g: float | None = Field(default=None, alias="sugarsG")
+    saturated_fat_g: float | None = Field(default=None, alias="saturatedFatG")
+    salt_g: float | None = Field(default=None, alias="saltG")
+    complete_for: MealSearchNutrientCompleteness = Field(alias="completeFor")
+    coverage: NutritionCoverage
+    status: Literal["complete", "partial", "unavailable"]
+
+
+class MealSearchIngredient(BaseModel):
+    name: str
+    measure: str | None = None
+
+
+class MealSearchResult(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    id: str
+    name: str
+    category: str | None = None
+    area: str | None = None
+    instructions: str | None = None
+    image_url: str | None = Field(default=None, alias="imageUrl")
+    tags: list[str] = Field(default_factory=list)
+    youtube_url: str | None = Field(default=None, alias="youtubeUrl")
+    source_url: str | None = Field(default=None, alias="sourceUrl")
+    creative_commons_confirmed: str | None = Field(
+        default=None,
+        alias="creativeCommonsConfirmed",
+    )
+    ingredients: list[MealSearchIngredient] = Field(default_factory=list)
+    nutrition_preview: MealSearchNutritionPreview = Field(alias="nutritionPreview")
