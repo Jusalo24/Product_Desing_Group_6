@@ -116,6 +116,79 @@ a:hover {
   text-transform: uppercase;
 }
 
+.nutrition-filters {
+  margin-top: 1.5rem;
+}
+
+.nutrition-filters__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.nutrition-filters__fields label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: min(100%, 220px);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.nutrition-filters__fields input {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font: inherit;
+}
+
+.nutrition-filters__fields input:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.nutrition-filters__fields input[type="range"] {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  accent-color: var(--accent);
+}
+
+.nutrition-filters__value {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.nutrition-filters > summary,
+.advanced-nutrition-details > summary {
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nutrition-filters > p {
+  margin-bottom: 0;
+}
+
+.advanced-nutrition-details {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+}
+
+.advanced-nutrition-details ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+.nutrition-preview {
+  line-height: 1.5;
+}
+
 /* Italic note, e.g. data source credits */
 .source-note {
   margin-top: 2rem;
