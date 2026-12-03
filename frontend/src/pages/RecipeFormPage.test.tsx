@@ -91,22 +91,23 @@ describe("RecipeFormPage", () => {
     );
 
     const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Recipe title" }), "Sweet Cake");
     const input = screen.getByRole("combobox", { name: "Ingredient 1" });
     await user.type(input, "sugar");
     await screen.findByRole("option", { name: "Brown sugar" });
 
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
 
-    // Even if a browser/CDP dispatches a follow-up keypress or submit event, it must not submit
+    // Even if a browser/CDP dispatches a follow-up keydown or submit event, it must not submit
     const form = input.closest("form");
     expect(form).not.toBeNull();
-    const keypressEvent = new KeyboardEvent("keypress", {
+    const keydownEvent = new KeyboardEvent("keydown", {
       key: "Enter",
       bubbles: true,
       cancelable: true,
     });
-    input.dispatchEvent(keypressEvent);
-    expect(keypressEvent.defaultPrevented).toBe(true);
+    input.dispatchEvent(keydownEvent);
+    expect(keydownEvent.defaultPrevented).toBe(true);
     form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
     expect(input).toHaveValue("Brown sugar");
@@ -131,6 +132,7 @@ describe("RecipeFormPage", () => {
     );
 
     const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Recipe title" }), "Zero Amount");
     await user.type(screen.getByRole("spinbutton", { name: "Amount for ingredient 1" }), "0");
     await user.type(screen.getByRole("combobox", { name: "Ingredient 1" }), "sugar");
     await user.click(await screen.findByRole("button", { name: "Sugar" }));
@@ -142,5 +144,47 @@ describe("RecipeFormPage", () => {
         fetchMock.mock.calls.some(([, init]) => init?.method === "POST"),
       ).toBe(false);
     });
+  });
+
+  it("rejects blank or whitespace-only titles", async () => {
+    render(
+      <MemoryRouter initialEntries={["/new"]}>
+        <Routes>
+          <Route path="/new" element={<RecipeFormPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Recipe title" }), "   ");
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+
+    expect(await screen.findByText("Enter a recipe title.")).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("searches only the edited ingredient row and handles pipe characters safely", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(sampleFoods))
+      .mockResolvedValueOnce(jsonResponse([sampleFoods[0]]));
+    render(
+      <MemoryRouter initialEntries={["/new"]}>
+        <Routes>
+          <Route path="/new" element={<RecipeFormPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("combobox", { name: "Ingredient 1" }), "sugar|raw");
+    await screen.findByRole("option", { name: "Sugar" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: /Add ingredient/ }));
+    await user.type(screen.getByRole("combobox", { name: "Ingredient 2" }), "oats");
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+    expect(String(fetchMock.mock.calls[1][0])).toContain("q=oats");
   });
 });
