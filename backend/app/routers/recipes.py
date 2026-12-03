@@ -94,6 +94,12 @@ def get_recipe(recipe_id: int, db: Session = Depends(get_db)):
 
 @router.post("", response_model=schemas.RecipeRead, status_code=status.HTTP_201_CREATED)
 def create_recipe(payload: schemas.RecipeCreate, db: Session = Depends(get_db)):
+    for ingredient in payload.ingredients:
+        if (ingredient.quantity is None) != (ingredient.unit is None):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Quantity and unit must be provided together",
+            )
     data = payload.model_dump(exclude={"ingredients"})
     recipe = models.Recipe(**data)
     ingredient_models: list[models.Ingredient] = []

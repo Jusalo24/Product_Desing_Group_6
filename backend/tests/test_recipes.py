@@ -68,9 +68,13 @@ def test_recipe_create_read_and_list(client: TestClient) -> None:
     "payload",
     [
         {"title": ""},
+        {"title": "   "},
         {"title": "Soup", "prep_minutes": -1},
         {"title": "Soup", "servings": 0},
         {"title": "Soup", "ingredients": [{"name": ""}]},
+        {"title": "Soup", "ingredients": [{"name": "   "}]},
+        {"title": "Soup", "ingredients": [{"name": "Salt", "quantity": 10}]},
+        {"title": "Soup", "ingredients": [{"name": "Salt", "unit": "g"}]},
     ],
 )
 def test_invalid_recipe_payload_is_rejected_without_persisting(

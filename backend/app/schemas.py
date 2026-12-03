@@ -1,11 +1,19 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+
+NonEmptyName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+NonEmptyId = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
 
 
 class IngredientBase(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: NonEmptyName
     amount: str = Field(default="", max_length=100)
     quantity: float | None = Field(default=None, gt=0)
     unit: str | None = Field(default=None, pattern="^(g|kg)$")
@@ -21,13 +29,13 @@ class IngredientRead(IngredientBase):
 
 
 class IngredientMatch(BaseModel):
-    fineli_id: str = Field(min_length=1, max_length=100)
+    fineli_id: NonEmptyId
     quantity: float | None = Field(default=None, gt=0)
     unit: str | None = Field(default=None, pattern="^(g|kg)$")
 
 
 class RecipeBase(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    title: NonEmptyName
     description: str = ""
     instructions: str = ""
     prep_minutes: int | None = Field(default=None, ge=0)
