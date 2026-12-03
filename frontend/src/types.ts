@@ -145,3 +145,52 @@ export interface NutritionResponse {
   coverage: NutritionCoverage;
   ingredient_results: NutritionIngredientResult[];
 }
+
+export type MealNutrientKey =
+  | "energyKcal"
+  | "proteinG"
+  | "carbohydratesG"
+  | "fatG"
+  | "fiberG"
+  | "sugarsG"
+  | "saturatedFatG"
+  | "saltG";
+
+export interface MealNutritionPreview {
+  energyKcal: number | null;
+  proteinG: number | null;
+  carbohydratesG: number | null;
+  fatG: number | null;
+  fiberG: number | null;
+  sugarsG: number | null;
+  saturatedFatG: number | null;
+  saltG: number | null;
+  completeFor: Record<MealNutrientKey, boolean>;
+  coverage: {
+    total_ingredients: number;
+    included_ingredients: number;
+    negligible_ingredients: number;
+    ratio: number;
+  };
+  status: "complete" | "partial" | "unavailable";
+}
+
+export interface MealSearchIngredient {
+  name: string;
+  measure: string | null;
+}
+
+export interface MealSearchResult {
+  id: string;
+  name: string;
+  category: string | null;
+  area: string | null;
+  instructions: string | null;
+  imageUrl: string | null;
+  tags: string[];
+  youtubeUrl: string | null;
+  sourceUrl: string | null;
+  creativeCommonsConfirmed: string | null;
+  ingredients: MealSearchIngredient[];
+  nutritionPreview: MealNutritionPreview;
+}

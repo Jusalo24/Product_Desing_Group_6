@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import type {
   DetailedNutrientTotal,
   FineliFood,
@@ -79,7 +79,9 @@ export default function RecipeDetailPage() {
         if (active) setNutrition(estimate);
       })
       .catch((e: Error) => {
-        if (active && !e.message.startsWith("404 ")) setNutritionError(e.message);
+        if (active && !(e instanceof ApiError && e.status === 404) && !e.message.startsWith("404 ")) {
+          setNutritionError(e.message);
+        }
       });
     return () => {
       active = false;

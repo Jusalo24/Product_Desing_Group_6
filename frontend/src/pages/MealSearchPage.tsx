@@ -1,37 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
-
-type MealNutrientKey =
-  | "energyKcal"
-  | "proteinG"
-  | "carbohydratesG"
-  | "fatG"
-  | "fiberG"
-  | "sugarsG"
-  | "saturatedFatG"
-  | "saltG";
+import type {
+  MealNutrientKey,
+  MealNutritionPreview,
+  MealSearchResult as Meal,
+} from "../types";
 
 type AdvancedNutrientKey = Exclude<MealNutrientKey, "energyKcal" | "proteinG">;
-
-type MealNutritionPreview = {
-  energyKcal: number | null;
-  proteinG: number | null;
-  carbohydratesG: number | null;
-  fatG: number | null;
-  fiberG: number | null;
-  sugarsG: number | null;
-  saturatedFatG: number | null;
-  saltG: number | null;
-  completeFor: Record<MealNutrientKey, boolean>;
-  coverage: {
-    total_ingredients: number;
-    included_ingredients: number;
-    negligible_ingredients: number;
-    ratio: number;
-  };
-  status: "complete" | "partial" | "unavailable";
-};
 
 type AdvancedNutrientFilter = {
   key: AdvancedNutrientKey;
@@ -111,26 +87,6 @@ const INITIAL_ADVANCED_NUTRIENT_FILTERS: Record<AdvancedNutrientKey, number> = {
   sugarsG: 300,
   saturatedFatG: 100,
   saltG: 50,
-};
-
-type Meal = {
-  id: string;
-  name: string;
-  category: string | null;
-  area: string | null;
-  instructions: string | null;
-  imageUrl: string | null;
-  tags: string[];
-  youtubeUrl: string | null;
-  sourceUrl: string | null;
-  creativeCommonsConfirmed: string | null;
-  ingredients: RecipeIngredient[];
-  nutritionPreview: MealNutritionPreview;
-};
-
-type RecipeIngredient = {
-  name: string;
-  measure: string | null;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -270,15 +226,6 @@ function AdvancedNutritionDetails({
   );
 }
 
-function getErrorMessage(body: unknown, status: number): string {
-  if (!isRecord(body)) return `HTTP ${status}`;
-  if (typeof body.detail === "string") return body.detail;
-  if (isRecord(body.detail) && typeof body.detail.message === "string") {
-    return body.detail.message;
-  }
-  return `HTTP ${status}`;
-}
-
 // Example recipes shown on the homepage before the user searches.
 // Clicking one runs a TheMealDB search for `query`.
 const FEATURED_RECIPES = [
@@ -402,16 +349,7 @@ export default function MealSearchPage() {
       setSelectedMeal(null);
 
       try {
-        const url = new URL("/api/meals/search", window.location.origin);
-        url.searchParams.set("q", searchTerm);
-        const response = await fetch(url);
-
-        if (!response.ok) {
-          const body: unknown = await response.json().catch(() => null);
-          throw new Error(getErrorMessage(body, response.status));
-        }
-
-        const body: unknown = await response.json();
+        const body = await api.searchMeals(searchTerm);
         if (!Array.isArray(body) || !body.every(isMeal)) {
           throw new Error("TheMealDB returned an unexpected response.");
         }

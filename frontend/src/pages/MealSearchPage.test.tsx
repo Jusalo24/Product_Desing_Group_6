@@ -99,8 +99,9 @@ describe("MealSearchPage", () => {
       screen.getByLabelText("Minimum protein per recipe (g)"),
     ).toHaveAttribute("aria-valuetext", "No minimum");
     const [requestedUrl] = fetchMock.mock.calls[0];
-    expect(new URL(String(requestedUrl)).pathname).toBe("/api/meals/search");
-    expect(new URL(String(requestedUrl)).searchParams.get("q")).toBe(
+    const parsedUrl = new URL(String(requestedUrl), window.location.origin);
+    expect(parsedUrl.pathname).toBe("/api/meals/search");
+    expect(parsedUrl.searchParams.get("q")).toBe(
       "chicken & rice",
     );
 
