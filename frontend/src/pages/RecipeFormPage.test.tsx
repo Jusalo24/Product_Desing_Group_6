@@ -146,7 +146,7 @@ describe("RecipeFormPage", () => {
     });
   });
 
-  it("rejects blank or whitespace-only titles", async () => {
+  it("rejects blank or whitespace-only titles and clears the error when typing", async () => {
     render(
       <MemoryRouter initialEntries={["/new"]}>
         <Routes>
@@ -156,10 +156,36 @@ describe("RecipeFormPage", () => {
     );
 
     const user = userEvent.setup();
-    await user.type(screen.getByRole("textbox", { name: "Recipe title" }), "   ");
+    const titleInput = screen.getByRole("textbox", { name: "Recipe title" });
+    await user.type(titleInput, "   ");
     await user.click(screen.getByRole("button", { name: "Save recipe" }));
 
     expect(await screen.findByText("Enter a recipe title.")).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await user.type(titleInput, "Pancakes");
+    expect(screen.queryByText("Enter a recipe title.")).not.toBeInTheDocument();
+  });
+
+  it("does not submit when pressing Enter inside the amount input", async () => {
+    render(
+      <MemoryRouter initialEntries={["/new"]}>
+        <Routes>
+          <Route path="/new" element={<RecipeFormPage />} />
+          <Route path="/recipes/:id" element={<p>Recipe detail</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Recipe title" }), "Oatmeal");
+    const amountInput = screen.getByRole("spinbutton", { name: "Amount for ingredient 1" });
+    await user.type(amountInput, "100{Enter}");
+
+    const form = amountInput.closest("form")!;
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    expect(screen.queryByText("Recipe detail")).not.toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

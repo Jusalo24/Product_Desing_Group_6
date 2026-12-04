@@ -61,6 +61,17 @@ export default function RecipeFormPage() {
     return () => document.removeEventListener("mousedown", closeSuggestions);
   }, []);
 
+  function suppressEnterSubmit() {
+    suppressEnterSubmitRef.current = true;
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+    }
+    suppressTimerRef.current = window.setTimeout(() => {
+      suppressEnterSubmitRef.current = false;
+      suppressTimerRef.current = null;
+    }, 300);
+  }
+
   useEffect(() => {
     const form = formRef.current;
     if (!form) return;
@@ -72,12 +83,15 @@ export default function RecipeFormPage() {
         event.target.closest(".ingredient-row") !== null
       ) {
         event.preventDefault();
+        suppressEnterSubmit();
       }
     }
 
-    form.addEventListener("keydown", preventIngredientEnterSubmit);
+    form.addEventListener("keydown", preventIngredientEnterSubmit, true);
+    form.addEventListener("keypress", preventIngredientEnterSubmit, true);
     return () => {
-      form.removeEventListener("keydown", preventIngredientEnterSubmit);
+      form.removeEventListener("keydown", preventIngredientEnterSubmit, true);
+      form.removeEventListener("keypress", preventIngredientEnterSubmit, true);
       if (suppressTimerRef.current !== null) {
         window.clearTimeout(suppressTimerRef.current);
       }
@@ -177,14 +191,7 @@ export default function RecipeFormPage() {
     if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      suppressEnterSubmitRef.current = true;
-      if (suppressTimerRef.current !== null) {
-        window.clearTimeout(suppressTimerRef.current);
-      }
-      suppressTimerRef.current = window.setTimeout(() => {
-        suppressEnterSubmitRef.current = false;
-        suppressTimerRef.current = null;
-      }, 300);
+      suppressEnterSubmit();
       const activeIndex = activeSuggestion[rowKey] ?? -1;
       const selectedSuggestion =
         activeIndex >= 0 ? options[activeIndex] : options[0];
@@ -221,7 +228,14 @@ export default function RecipeFormPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (suppressEnterSubmitRef.current) {
+    const nativeSubmitter = (e.nativeEvent as SubmitEvent | undefined)?.submitter;
+    const isExplicitButtonSubmit = nativeSubmitter instanceof HTMLButtonElement;
+    if (
+      suppressEnterSubmitRef.current ||
+      (!isExplicitButtonSubmit &&
+        document.activeElement instanceof HTMLInputElement &&
+        document.activeElement.closest(".ingredient-row") !== null)
+    ) {
       return;
     }
     const trimmedTitle = title.trim();
@@ -281,7 +295,13 @@ export default function RecipeFormPage() {
           <input
             className="recipe-title"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              const nextTitle = e.target.value;
+              setTitle(nextTitle);
+              if (error === "Enter a recipe title." && nextTitle.trim()) {
+                setError(null);
+              }
+            }}
             placeholder="New recipe"
             aria-label="Recipe title"
             required
@@ -362,7 +382,10 @@ export default function RecipeFormPage() {
                     })
                   }
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") e.preventDefault();
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      suppressEnterSubmit();
+                    }
                   }}
                   aria-label={`Amount for ingredient ${i + 1}`}
                 />
