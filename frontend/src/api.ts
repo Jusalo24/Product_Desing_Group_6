@@ -7,18 +7,60 @@ import type {
   RecipeIngredientsUpdate,
 } from "./types";
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function extractErrorMessage(body: unknown, status: number, statusText?: string): string {
+  if (isRecord(body)) {
+    const { detail } = body;
+    if (typeof detail === "string" && detail.trim()) {
+      return detail;
+    }
+    if (isRecord(detail) && typeof detail.message === "string" && detail.message.trim()) {
+      return detail.message;
+    }
+    if (Array.isArray(detail)) {
+      const messages = detail
+        .map((item) => (isRecord(item) && typeof item.msg === "string" ? item.msg : null))
+        .filter((msg): msg is string => Boolean(msg));
+      if (messages.length > 0) {
+        return messages.join("; ");
+      }
+    }
+  }
+  return statusText ? `${status} ${statusText}` : `HTTP ${status}`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   const res = await fetch(`/api${path}`, {
-    headers: { "Content-Type": "application/json" },
     ...init,
+    headers,
   });
   if (!res.ok) {
-    throw new Error(`${res.status} ${res.statusText}`);
+    const body: unknown = await res.json().catch(() => null);
+    throw new ApiError(extractErrorMessage(body, res.status, res.statusText), res.status);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
 export const api = {
+  searchMeals: (query: string) =>
+    request<unknown>(`/meals/search?q=${encodeURIComponent(query)}`),
   searchIngredients: (query: string) =>
     request<FineliFood[]>(`/ingredients/search?q=${encodeURIComponent(query)}`),
   suggestIngredients: (query: string) => {

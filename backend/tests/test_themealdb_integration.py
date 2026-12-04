@@ -199,18 +199,17 @@ def test_meal_search_route_returns_complete_and_partial_fineli_estimates(
             },
         ]
 
-    def fake_mapping(db, ingredient_name: str) -> dict | None:
-        food_ids = {"Penne": "food-1", "Tomato": "food-2"}
-        if ingredient_name in food_ids:
-            return {
-                "fineli_id": food_ids[ingredient_name],
-                "confidence": "high",
-            }
-        return None
+    def fake_mappings(db, ingredient_names) -> dict[str, dict]:
+        food_ids = {"penne": "food-1", "tomato": "food-2"}
+        return {
+            key: {"fineli_id": food_ids[key], "confidence": "high"}
+            for name in ingredient_names
+            if (key := name.lower()) in food_ids
+        }
 
     monkeypatch.setattr(TheMealDbClient, "search", fake_search)
     monkeypatch.setattr(meals, "get_fineli_client", lambda db: FakeFineliClient())
-    monkeypatch.setattr(meals, "lookup_mapping", fake_mapping)
+    monkeypatch.setattr(meals, "lookup_mappings", fake_mappings)
 
     response = client.get("/api/meals/search", params={"q": "Penne"})
 
@@ -331,7 +330,7 @@ def test_themealdb_client_raises_for_invalid_response() -> None:
         raise AssertionError("Expected ExternalProviderError")
 
 
-def test_themealdb_search_cache_reuses_unexpired_response(monkeypatch) -> None:
+def test_themealdb_search_cache_reuses_unexpired_response() -> None:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -339,7 +338,6 @@ def test_themealdb_search_cache_reuses_unexpired_response(monkeypatch) -> None:
     )
     Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False)
-    monkeypatch.setattr(external_recipes, "SessionLocal", session_factory)
     calls = 0
 
     def loader():
@@ -347,8 +345,83 @@ def test_themealdb_search_cache_reuses_unexpired_response(monkeypatch) -> None:
         calls += 1
         return [{"external_id": "1", "source": {"retrieved_at": "now"}}]
 
-    first = external_recipes._cached_meals("search", {"query": "pasta"}, loader)
-    second = external_recipes._cached_meals("search", {"query": "pasta"}, loader)
+    with session_factory() as db:
+        first = external_recipes._cached_meals(db, "search", {"query": "pasta"}, loader)
+        second = external_recipes._cached_meals(db, "search", {"query": "pasta"}, loader)
 
     assert first == second
+    assert calls == 1
+
+
+def test_themealdb_search_cache_enforces_max_size_and_handles_conflict(monkeypatch) -> None:
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False)
+    monkeypatch.setattr(settings, "external_cache_max_size", 2)
+
+    with session_factory() as db:
+        for term in ("pasta", "soup", "curry"):
+            external_recipes._cached_meals(
+                db,
+                "search",
+                {"query": term},
+                lambda t=term: [{"external_id": t, "source": {"retrieved_at": "now"}}],
+            )
+        rows = db.scalars(select(models.ExternalCacheEntry)).all()
+        assert len(rows) == 2
+
+        original_commit = db.commit
+
+        def fail_commit():
+            raise IntegrityError("INSERT", {}, Exception("duplicate key"))
+
+        monkeypatch.setattr(db, "commit", fail_commit)
+        result = external_recipes._cached_meals(
+            db,
+            "search",
+            {"query": "salad"},
+            lambda: [{"external_id": "salad", "source": {"retrieved_at": "now"}}],
+        )
+        monkeypatch.setattr(db, "commit", original_commit)
+        assert result[0]["external_id"] == "salad"
+
+
+def test_meals_search_route_uses_cache_across_requests(client, monkeypatch) -> None:
+    calls = 0
+
+    def fake_search(self, query: str) -> list[dict]:
+        nonlocal calls
+        calls += 1
+        return [
+            {
+                "external_id": "52771",
+                "name": "Spicy Arrabiata Penne",
+                "category": "Vegetarian",
+                "area": "Italian",
+                "instructions": "Cook the pasta.",
+                "thumbnail_url": "https://example.test/meal.jpg",
+                "tags": ["Pasta"],
+                "youtube_url": None,
+                "source_url": None,
+                "creative_commons_confirmed": None,
+                "ingredients": [{"name": "Penne", "amount": "200g"}],
+                "source": {"retrieved_at": "2026-01-01T00:00:00+00:00"},
+            }
+        ]
+
+    monkeypatch.setattr(TheMealDbClient, "search", fake_search)
+
+    first = client.get("/api/meals/search", params={"q": "Arrabiata"})
+    second = client.get("/api/meals/search", params={"q": "arrabiata"})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json() == second.json()
     assert calls == 1

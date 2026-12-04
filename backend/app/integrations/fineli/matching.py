@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -300,3 +301,40 @@ def lookup_mapping(db: Session, ingredient_name: str) -> dict[str, Any] | None:
             "confidence": seed.get("confidence", "medium"),
         }
     return None
+
+
+def lookup_mappings(
+    db: Session, ingredient_names: Iterable[str]
+) -> dict[str, dict[str, Any]]:
+    """Batch-load ingredient mappings in a single DB query, falling back to seed metadata."""
+    keys = {
+        key
+        for name in ingredient_names
+        if (key := normalize_ingredient_name(name))
+    }
+    if not keys:
+        return {}
+    rows = db.scalars(
+        select(IngredientMapping).where(IngredientMapping.mealdb_name.in_(keys))
+    ).all()
+    results: dict[str, dict[str, Any]] = {
+        row.mealdb_name: {
+            "mealdb_name": row.mealdb_name,
+            "fineli_id": row.fineli_id,
+            "search_hint": row.search_hint,
+            "default_weight_g": row.default_weight_g,
+            "confidence": row.confidence,
+        }
+        for row in rows
+    }
+    for key in keys:
+        if key not in results and key in SEED_MAPPINGS:
+            seed = SEED_MAPPINGS[key]
+            results[key] = {
+                "mealdb_name": key,
+                "fineli_id": seed.get("fineli_id"),
+                "search_hint": seed.get("search_hint"),
+                "default_weight_g": seed.get("default_weight_g"),
+                "confidence": seed.get("confidence", "medium"),
+            }
+    return results

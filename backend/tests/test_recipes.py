@@ -68,9 +68,13 @@ def test_recipe_create_read_and_list(client: TestClient) -> None:
     "payload",
     [
         {"title": ""},
+        {"title": "   "},
         {"title": "Soup", "prep_minutes": -1},
         {"title": "Soup", "servings": 0},
         {"title": "Soup", "ingredients": [{"name": ""}]},
+        {"title": "Soup", "ingredients": [{"name": "   "}]},
+        {"title": "Soup", "ingredients": [{"name": "Salt", "quantity": 10}]},
+        {"title": "Soup", "ingredients": [{"name": "Salt", "unit": "g"}]},
     ],
 )
 def test_invalid_recipe_payload_is_rejected_without_persisting(
@@ -563,3 +567,50 @@ def test_update_ingredients_preserves_estimated_status_and_order(
     assert ingredients[0]["quantity"] == 15
     assert ingredients[0]["conversion_status"] == "estimated"
     assert ingredients[1]["conversion_status"] == "exact"
+
+
+def test_list_recipes_includes_cached_nutrition_summary(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GET /api/recipes includes nutrition_summary when nutrition has been calculated."""
+    oats_food = {
+        "id": "2",
+        "name": "Oats",
+        "units": [],
+        "nutrients_per_100g": {"energy_kcal": 380.0, "protein_g": 13.0},
+        "detailed_nutrients": [],
+        "source": {
+            "provider": "Fineli",
+            "source_type": "dataset",
+            "external_id": "2",
+            "source_url": "https://fineli.fi/fineli/fi/elintarvikkeet/2",
+            "retrieved_at": "2026-01-01T00:00:00+00:00",
+            "attribution_text": "Source: Fineli",
+        },
+    }
+    monkeypatch.setattr(LocalFineliClient, "get_food", lambda self, _id: oats_food)
+
+    created = client.post(
+        "/api/recipes",
+        json={
+            "title": "Porridge",
+            "ingredients": [
+                {"name": "Oats", "amount": "100 g", "quantity": 100, "unit": "g", "fineli_id": "2"}
+            ],
+        },
+    )
+    assert created.status_code == 201
+    recipe_id = created.json()["id"]
+
+    before_calc = client.get("/api/recipes").json()
+    assert before_calc[0]["nutrition_summary"] is None
+
+    recalc = client.post(f"/api/recipes/{recipe_id}/nutrition/recalculate")
+    assert recalc.status_code == 200
+
+    after_calc = client.get("/api/recipes").json()
+    assert after_calc[0]["nutrition_summary"] == {
+        "energy_kcal": 380.0,
+        "protein_g": 13.0,
+        "status": "completed",
+    }

@@ -212,3 +212,9 @@ def test_size_fallback_cloves_spice_and_density_word_boundaries() -> None:
         negligible = convert_measure_to_grams(phrase, [])
         assert negligible is not None
         assert negligible.status == "negligible"
+
+    # Abbreviated piece units (pc / pcs)
+    pieces = convert_measure_to_grams("2 pcs", [{"code": "KPL_M", "name": "medium", "grams": 55}])
+    assert pieces is not None
+    assert pieces.grams == pytest.approx(110.0)
+    assert pieces.status == "estimated"
