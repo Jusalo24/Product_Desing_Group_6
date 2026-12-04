@@ -78,10 +78,39 @@ def apply_fineli_match_to_ingredient(
 def list_recipes(db: Session = Depends(get_db)):
     stmt = (
         select(models.Recipe)
-        .options(selectinload(models.Recipe.ingredients))
+        .options(
+            selectinload(models.Recipe.ingredients),
+            selectinload(models.Recipe.source),
+        )
         .order_by(models.Recipe.created_at.desc())
     )
-    return db.scalars(stmt).all()
+    recipes = list(db.scalars(stmt).all())
+    if not recipes:
+        return recipes
+    recipe_ids = [recipe.id for recipe in recipes]
+    summary_rows = db.execute(
+        select(
+            models.NutritionFact.recipe_id,
+            models.NutritionFact.values,
+            models.NutritionCalculationRun.status,
+        )
+        .join(
+            models.NutritionCalculationRun,
+            models.NutritionCalculationRun.id == models.NutritionFact.run_id,
+        )
+        .where(models.NutritionFact.recipe_id.in_(recipe_ids))
+    ).all()
+    summaries = {
+        recipe_id: schemas.RecipeNutritionSummary(
+            energy_kcal=values.get("energy_kcal") if isinstance(values, dict) else None,
+            protein_g=values.get("protein_g") if isinstance(values, dict) else None,
+            status=run_status,
+        )
+        for recipe_id, values, run_status in summary_rows
+    }
+    for recipe in recipes:
+        recipe.nutrition_summary = summaries.get(recipe.id)
+    return recipes
 
 
 @router.get("/{recipe_id}", response_model=schemas.RecipeRead)

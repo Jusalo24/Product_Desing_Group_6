@@ -30,6 +30,12 @@ export interface FineliFood {
   };
 }
 
+export interface RecipeNutritionSummary {
+  energy_kcal: number | null;
+  protein_g: number | null;
+  status: string;
+}
+
 export interface Recipe {
   id: number;
   title: string;
@@ -40,6 +46,7 @@ export interface Recipe {
   created_at: string;
   ingredients: Ingredient[];
   source?: RecipeSource | null;
+  nutrition_summary?: RecipeNutritionSummary | null;
 }
 
 export interface RecipeSource {

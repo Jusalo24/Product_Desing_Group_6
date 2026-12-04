@@ -50,6 +50,12 @@ class RecipeIngredientsUpdate(BaseModel):
     ingredients: list[IngredientBase]
 
 
+class RecipeNutritionSummary(BaseModel):
+    energy_kcal: float | None = None
+    protein_g: float | None = None
+    status: str
+
+
 class RecipeRead(RecipeBase):
     model_config = ConfigDict(from_attributes=True)
 
@@ -57,6 +63,7 @@ class RecipeRead(RecipeBase):
     created_at: datetime
     ingredients: list[IngredientRead] = []
     source: "RecipeSourceRead | None" = None
+    nutrition_summary: RecipeNutritionSummary | None = None
 
 
 class RecipeSourceRead(BaseModel):
