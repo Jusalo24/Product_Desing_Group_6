@@ -213,4 +213,38 @@ describe("RecipeFormPage", () => {
     });
     expect(String(fetchMock.mock.calls[1][0])).toContain("q=oats");
   });
+
+  it("sends household units as amount text so backend converts them to grams", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(sampleFoods))
+      .mockResolvedValueOnce(jsonResponse({ id: 55 }, 201));
+    render(
+      <MemoryRouter initialEntries={["/new"]}>
+        <Routes>
+          <Route path="/new" element={<RecipeFormPage />} />
+          <Route path="/recipes/:id" element={<p>Recipe detail</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("textbox", { name: "Recipe title" }), "Syrup");
+    await user.type(screen.getByRole("spinbutton", { name: "Amount for ingredient 1" }), "2");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Unit for ingredient 1" }), "dl");
+    await user.type(screen.getByRole("combobox", { name: "Ingredient 1" }), "sugar");
+    await user.click(await screen.findByRole("button", { name: "Sugar" }));
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+
+    expect(await screen.findByText("Recipe detail")).toBeVisible();
+    const postCall = fetchMock.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(postCall).toBeDefined();
+    const body = JSON.parse(String(postCall![1]?.body));
+    expect(body.ingredients[0]).toEqual({
+      name: "Sugar",
+      amount: "2 dl",
+      quantity: null,
+      unit: null,
+      fineli_id: "1",
+    });
+  });
 });

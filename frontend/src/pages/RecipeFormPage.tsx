@@ -8,6 +8,11 @@ import {
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { FineliFood } from "../types";
+import {
+  INGREDIENT_UNITS,
+  buildIngredientMeasurePayload,
+  type IngredientUnit,
+} from "../units";
 import "../styles/RecipeFormPage.css";
 
 interface IngredientRow {
@@ -15,7 +20,7 @@ interface IngredientRow {
   name: string;
   amount: string;
   quantity: string;
-  unit: "g" | "kg";
+  unit: IngredientUnit;
   fineliId: string | null;
 }
 
@@ -273,13 +278,18 @@ export default function RecipeFormPage() {
         servings: servings ? Number(servings) : null,
         ingredients: ingredients
           .filter(hasFineliId)
-          .map((ingredient) => ({
-            name: ingredient.name,
-            amount: ingredient.quantity ? `${ingredient.quantity} ${ingredient.unit}` : ingredient.amount,
-            quantity: ingredient.quantity ? Number(ingredient.quantity) : null,
-            unit: ingredient.quantity ? ingredient.unit : null,
-            fineli_id: ingredient.fineliId,
-          })),
+          .map((ingredient) => {
+            const measure = buildIngredientMeasurePayload(
+              ingredient.quantity,
+              ingredient.unit,
+              ingredient.amount,
+            );
+            return {
+              name: ingredient.name,
+              ...measure,
+              fineli_id: ingredient.fineliId,
+            };
+          }),
       });
       navigate(`/recipes/${created.id}`);
     } catch (err) {
@@ -396,12 +406,15 @@ export default function RecipeFormPage() {
                   className="unit-select"
                   value={row.unit}
                   onChange={(e) =>
-                    updateIngredient(row.rowKey, { unit: e.target.value as "g" | "kg" })
+                    updateIngredient(row.rowKey, { unit: e.target.value as IngredientUnit })
                   }
                   aria-label={`Unit for ingredient ${i + 1}`}
                 >
-                  <option value="g">g</option>
-                  <option value="kg">kg</option>
+                  {INGREDIENT_UNITS.map((unitOption) => (
+                    <option key={unitOption} value={unitOption}>
+                      {unitOption}
+                    </option>
+                  ))}
                 </select>
               </label>
               <div className="recipe-field ingredient-field">

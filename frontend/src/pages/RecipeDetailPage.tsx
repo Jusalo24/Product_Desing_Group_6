@@ -8,13 +8,19 @@ import type {
   NutritionResponse,
   Recipe,
 } from "../types";
+import {
+  INGREDIENT_UNITS,
+  buildIngredientMeasurePayload,
+  parseEditableAmount,
+  type IngredientUnit,
+} from "../units";
 import "../styles/RecipeDetailPage.css";
 
 type EditableIngredient = {
   name: string;
   amount: string;
   quantity: string;
-  unit: "g" | "kg";
+  unit: IngredientUnit;
   fineli_id: string | null;
   conversion_status?: string;
   dirty: boolean;
@@ -252,15 +258,22 @@ export default function RecipeDetailPage() {
     setMenuOpen(false);
     setIngredientError(null);
     setDraftIngredients(
-      recipe?.ingredients.map((ingredient) => ({
-        name: ingredient.name,
-        amount: ingredient.amount,
-        quantity: ingredient.quantity?.toString() ?? "",
-        unit: ingredient.unit === "kg" ? "kg" : "g",
-        fineli_id: ingredient.fineli_id ?? null,
-        conversion_status: ingredient.conversion_status,
-        dirty: false,
-      })) ?? [],
+      recipe?.ingredients.map((ingredient) => {
+        const parsed = parseEditableAmount(
+          ingredient.amount,
+          ingredient.quantity,
+          ingredient.unit,
+        );
+        return {
+          name: ingredient.name,
+          amount: ingredient.amount,
+          quantity: parsed.quantity,
+          unit: parsed.unit,
+          fineli_id: ingredient.fineli_id ?? null,
+          conversion_status: ingredient.conversion_status,
+          dirty: false,
+        };
+      }) ?? [],
     );
     setEditingIngredients(true);
   }
@@ -290,17 +303,15 @@ export default function RecipeDetailPage() {
     try {
       const updated = await api.updateIngredients(recipe.id, {
         ingredients: draftIngredients.map((ingredient) => {
-          const trimmed = ingredient.quantity.trim();
-          const hasQty = trimmed !== "";
-          const qtyValue = hasQty ? Number(trimmed) : null;
+          const measure = buildIngredientMeasurePayload(
+            ingredient.quantity,
+            ingredient.unit,
+            ingredient.amount,
+            ingredient.dirty,
+          );
           return {
             name: ingredient.name,
-            amount:
-              ingredient.dirty && hasQty
-                ? `${trimmed} ${ingredient.unit}`
-                : ingredient.amount,
-            quantity: qtyValue,
-            unit: hasQty ? ingredient.unit : null,
+            ...measure,
             fineli_id: ingredient.fineli_id,
           };
         }),
@@ -427,14 +438,17 @@ export default function RecipeDetailPage() {
                       setDraftIngredients((current) =>
                         current.map((item, itemIndex) =>
                           itemIndex === index
-                            ? { ...item, unit: event.target.value as "g" | "kg", dirty: true }
+                            ? { ...item, unit: event.target.value as IngredientUnit, dirty: true }
                             : item,
                         ),
                       )
                     }
                   >
-                    <option value="g">g</option>
-                    <option value="kg">kg</option>
+                    {INGREDIENT_UNITS.map((unitOption) => (
+                      <option key={unitOption} value={unitOption}>
+                        {unitOption}
+                      </option>
+                    ))}
                   </select>
                 </div>
               ))}
