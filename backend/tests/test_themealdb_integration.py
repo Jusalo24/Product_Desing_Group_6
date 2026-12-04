@@ -331,7 +331,7 @@ def test_themealdb_client_raises_for_invalid_response() -> None:
         raise AssertionError("Expected ExternalProviderError")
 
 
-def test_themealdb_search_cache_reuses_unexpired_response(monkeypatch) -> None:
+def test_themealdb_search_cache_reuses_unexpired_response() -> None:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -339,7 +339,6 @@ def test_themealdb_search_cache_reuses_unexpired_response(monkeypatch) -> None:
     )
     Base.metadata.create_all(engine)
     session_factory = sessionmaker(bind=engine, autoflush=False)
-    monkeypatch.setattr(external_recipes, "SessionLocal", session_factory)
     calls = 0
 
     def loader():
@@ -347,8 +346,49 @@ def test_themealdb_search_cache_reuses_unexpired_response(monkeypatch) -> None:
         calls += 1
         return [{"external_id": "1", "source": {"retrieved_at": "now"}}]
 
-    first = external_recipes._cached_meals("search", {"query": "pasta"}, loader)
-    second = external_recipes._cached_meals("search", {"query": "pasta"}, loader)
+    with session_factory() as db:
+        first = external_recipes._cached_meals(db, "search", {"query": "pasta"}, loader)
+        second = external_recipes._cached_meals(db, "search", {"query": "pasta"}, loader)
 
     assert first == second
     assert calls == 1
+
+
+def test_themealdb_search_cache_enforces_max_size_and_handles_conflict(monkeypatch) -> None:
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine, autoflush=False)
+    monkeypatch.setattr(settings, "external_cache_max_size", 2)
+
+    with session_factory() as db:
+        for term in ("pasta", "soup", "curry"):
+            external_recipes._cached_meals(
+                db,
+                "search",
+                {"query": term},
+                lambda t=term: [{"external_id": t, "source": {"retrieved_at": "now"}}],
+            )
+        rows = db.scalars(select(models.ExternalCacheEntry)).all()
+        assert len(rows) == 2
+
+        original_commit = db.commit
+
+        def fail_commit():
+            raise IntegrityError("INSERT", {}, Exception("duplicate key"))
+
+        monkeypatch.setattr(db, "commit", fail_commit)
+        result = external_recipes._cached_meals(
+            db,
+            "search",
+            {"query": "salad"},
+            lambda: [{"external_id": "salad", "source": {"retrieved_at": "now"}}],
+        )
+        monkeypatch.setattr(db, "commit", original_commit)
+        assert result[0]["external_id"] == "salad"

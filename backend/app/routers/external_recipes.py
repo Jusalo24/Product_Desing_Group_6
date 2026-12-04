@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
 from app.config import settings
-from app.database import SessionLocal, get_db
+from app.database import get_db
 from app.integrations.fineli.client import ExternalProviderError
 from app.integrations.fineli.factory import get_fineli_client
 from app.integrations.fineli.local_client import FineliFoodNotFound
@@ -48,27 +48,73 @@ def _json_safe_meals(meals: list[dict]) -> list[dict]:
     return result
 
 
-def _cached_meals(path: str, params: dict[str, str], loader):
-    key = _cache_key(path, params)
-    with SessionLocal() as db:
-        entry = db.scalar(select(models.ExternalCacheEntry).where(models.ExternalCacheEntry.cache_key == key))
-        now = datetime.now(timezone.utc)
-        if entry and entry.expires_at.replace(tzinfo=timezone.utc) > now:
-            return entry.response["meals"]
-        if entry:
-            db.execute(delete(models.ExternalCacheEntry).where(models.ExternalCacheEntry.id == entry.id))
-            db.commit()
-        meals = _json_safe_meals(loader())
-        db.add(
-            models.ExternalCacheEntry(
-                provider="themealdb",
-                cache_key=key,
-                response={"meals": meals},
-                expires_at=now + timedelta(seconds=settings.external_cache_ttl_seconds),
-            )
+def _prune_cache(db: Session, provider: str, now: datetime) -> None:
+    db.execute(
+        delete(models.ExternalCacheEntry)
+        .where(
+            models.ExternalCacheEntry.provider == provider,
+            models.ExternalCacheEntry.expires_at <= now,
         )
+        .execution_options(synchronize_session=False)
+    )
+    max_size = max(settings.external_cache_max_size, 1)
+    keep_ids = (
+        select(models.ExternalCacheEntry.id)
+        .where(models.ExternalCacheEntry.provider == provider)
+        .order_by(
+            models.ExternalCacheEntry.created_at.desc(),
+            models.ExternalCacheEntry.id.desc(),
+        )
+        .limit(max_size - 1)
+    )
+    db.execute(
+        delete(models.ExternalCacheEntry)
+        .where(
+            models.ExternalCacheEntry.provider == provider,
+            models.ExternalCacheEntry.id.not_in(keep_ids),
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _cached_meals(db: Session, path: str, params: dict[str, str], loader):
+    key = _cache_key(path, params)
+    now = datetime.now(timezone.utc)
+    entry = db.scalar(
+        select(models.ExternalCacheEntry).where(models.ExternalCacheEntry.cache_key == key)
+    )
+    if entry and entry.expires_at.replace(tzinfo=timezone.utc) > now:
+        return entry.response["meals"]
+
+    meals = _json_safe_meals(loader())
+    if entry:
+        db.execute(
+            delete(models.ExternalCacheEntry).where(models.ExternalCacheEntry.id == entry.id)
+        )
+    _prune_cache(db, "themealdb", now)
+    db.add(
+        models.ExternalCacheEntry(
+            provider="themealdb",
+            cache_key=key,
+            response={"meals": meals},
+            expires_at=now + timedelta(seconds=settings.external_cache_ttl_seconds),
+        )
+    )
+    try:
         db.commit()
-        return meals
+    except IntegrityError:
+        db.rollback()
+    return meals
+
+
+def cached_search_meals(db: Session, query: str) -> list[dict]:
+    normalized_query = query.strip().lower()
+    return _cached_meals(
+        db,
+        "search",
+        {"query": normalized_query},
+        lambda: _call_meal(TheMealDbClient.search, query),
+    )
 
 
 def _provider_error() -> HTTPException:
@@ -102,9 +148,12 @@ def _saved_external_recipe(db: Session, external_id: str) -> models.Recipe | Non
 
 
 @router.get("/search", response_model=schemas.ExternalMealList)
-def search_recipes(query: str = Query(min_length=1, max_length=100)):
+def search_recipes(
+    query: str = Query(min_length=1, max_length=100),
+    db: Session = Depends(get_db),
+):
     try:
-        meals = _cached_meals("search", {"query": query}, lambda: _call_meal(TheMealDbClient.search, query))
+        meals = cached_search_meals(db, query)
     except ExternalProviderError as exc:
         raise _provider_error() from exc
     return {"meals": meals, "source": meals[0]["source"] if meals else _collection_source()}
