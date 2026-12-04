@@ -33,6 +33,9 @@ def _invalidate_nutrition_cache(recipe_id: int, db: Session) -> None:
         run.is_active = False
 
 
+_UNSET_MAPPING = object()
+
+
 def apply_fineli_match_to_ingredient(
     ingredient: models.Ingredient,
     food: dict,
@@ -40,6 +43,7 @@ def apply_fineli_match_to_ingredient(
     *,
     quantity: float | None = None,
     unit: str | None = None,
+    mapping: dict | None | object = _UNSET_MAPPING,
 ) -> None:
     """Assign Fineli source metadata and convert ingredient amount into grams."""
     if quantity is not None:
@@ -47,8 +51,16 @@ def apply_fineli_match_to_ingredient(
         ingredient.unit = unit
         ingredient.conversion_status = "exact"
     elif ingredient.fineli_id != food["id"] or ingredient.quantity is None:
-        mapping = lookup_mapping(db, ingredient.name)
-        default_weight = mapping.get("default_weight_g") if mapping else None
+        resolved_mapping = (
+            lookup_mapping(db, ingredient.name)
+            if mapping is _UNSET_MAPPING
+            else mapping
+        )
+        default_weight = (
+            resolved_mapping.get("default_weight_g")
+            if isinstance(resolved_mapping, dict)
+            else None
+        )
         conversion = convert_measure_to_grams(
             ingredient.amount,
             food.get("units", []),

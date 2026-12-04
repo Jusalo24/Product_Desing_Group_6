@@ -40,10 +40,12 @@ def _json_safe_meals(meals: list[dict]) -> list[dict]:
     result = []
     for meal in meals:
         item = dict(meal)
-        source = dict(item["source"])
-        if isinstance(source.get("retrieved_at"), datetime):
-            source["retrieved_at"] = source["retrieved_at"].isoformat()
-        item["source"] = source
+        raw_source = item.get("source")
+        if isinstance(raw_source, dict):
+            source = dict(raw_source)
+            if isinstance(source.get("retrieved_at"), datetime):
+                source["retrieved_at"] = source["retrieved_at"].isoformat()
+            item["source"] = source
         result.append(item)
     return result
 
