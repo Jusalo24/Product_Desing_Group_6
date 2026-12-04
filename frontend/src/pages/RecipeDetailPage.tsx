@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, api } from "../api";
 import type {
   DetailedNutrientTotal,
@@ -330,6 +330,11 @@ export default function RecipeDetailPage() {
 
   return (
     <article className="recipe-detail">
+      <nav className="detail-back" aria-label="Breadcrumb">
+        <Link to="/my-recipes" className="detail-back-link">
+          ← Back to my recipes
+        </Link>
+      </nav>
       <header className="detail-hero">
         <div className="detail-hero-topline">
           <div>
@@ -567,13 +572,7 @@ export default function RecipeDetailPage() {
           <p>This estimate does not determine allergen or dietary safety.</p>
           {nutrition ? (
             <>
-              <p>
-                Coverage: {nutrition.coverage.included_ingredients} of{" "}
-                {nutrition.coverage.total_ingredients} ingredients (
-                {Math.round(nutrition.coverage.ratio * 100)}%)
-                {(nutrition.coverage.negligible_ingredients ?? 0) > 0 &&
-                  ` · ${nutrition.coverage.negligible_ingredients} negligible`}
-              </p>
+              <p>{formatCoverageSummary(nutrition.coverage)}</p>
               {nutrition.coverage.included_ingredients === 0 ? (
                 <p className="muted-copy">
                   No nutrition estimate is available because no ingredients contributed data.
@@ -847,6 +846,18 @@ function groupNutrients(
     groups.set(group, [...(groups.get(group) ?? []), nutrient]);
     return groups;
   }, new Map<string, DetailedNutrientTotal[]>());
+}
+
+function formatCoverageSummary(coverage: NutritionResponse["coverage"]): string {
+  const negligible = coverage.negligible_ingredients ?? 0;
+  const measurable = coverage.total_ingredients - negligible;
+  if (negligible > 0) {
+    if (measurable <= 0) {
+      return `Coverage: 0 measurable ingredients · ${negligible} negligible`;
+    }
+    return `Coverage: ${coverage.included_ingredients} of ${measurable} measurable ingredients (${Math.round(coverage.ratio * 100)}%) · ${negligible} negligible`;
+  }
+  return `Coverage: ${coverage.included_ingredients} of ${coverage.total_ingredients} ingredients (${Math.round(coverage.ratio * 100)}%)`;
 }
 
 function formatNutrient(value: number, unit: string): string {

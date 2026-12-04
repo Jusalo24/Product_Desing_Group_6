@@ -7,6 +7,26 @@
   margin: 0 auto;
 }
 
+.detail-back {
+  margin-bottom: 0.75rem;
+}
+
+.detail-back-link {
+  display: inline-block;
+  color: var(--muted);
+  font-family: var(--font-heading);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+.detail-back-link:hover,
+.detail-back-link:focus-visible {
+  color: var(--accent);
+}
+
 .detail-hero {
   padding: 0.5rem 0 1.5rem;
 }

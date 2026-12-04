@@ -377,8 +377,11 @@ describe("RecipeDetailPage ingredient matching", () => {
       await screen.findByRole("button", { name: "Auto-match ingredients" }),
     ).toBeVisible();
     expect(
-      await screen.findByText("Coverage: 1 of 2 ingredients (100%) · 1 negligible"),
+      await screen.findByText("Coverage: 1 of 1 measurable ingredients (100%) · 1 negligible"),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "← Back to my recipes" }),
+    ).toHaveAttribute("href", "/my-recipes");
   });
 
   it("shows an error alert when deleting a recipe fails", async () => {
