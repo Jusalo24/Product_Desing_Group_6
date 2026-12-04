@@ -340,4 +340,29 @@ describe("MealSearchPage", () => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
   });
+
+  it("focuses the selected recipe panel, closes it, and resets filters on demand", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "View recipe" }));
+    const selectedRegion = screen.getByRole("region", { name: meal.name });
+    expect(selectedRegion.querySelector("#selected-meal-title")).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("region", { name: meal.name }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("Filter by nutrition"));
+    fireEvent.change(
+      screen.getByLabelText("Maximum calories per recipe"),
+      { target: { value: "500" } },
+    );
+    expect(screen.getByText("Filter by nutrition (1 active)")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByText("Filter by nutrition")).toBeVisible();
+    expect(screen.getByText("No limit")).toBeVisible();
+  });
 });

@@ -105,6 +105,13 @@ a:hover {
   margin-top: 2rem;
 }
 
+.selected-meal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .selected-meal h2 {
   margin: 0.25rem 0 0.25rem;
 }
@@ -124,6 +131,10 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
+  margin-top: 1rem;
+}
+
+.nutrition-filters__actions {
   margin-top: 1rem;
 }
 
