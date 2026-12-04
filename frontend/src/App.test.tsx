@@ -58,7 +58,9 @@ describe("App routes", () => {
     const searchCall = fetchMock.mock.calls.find(([url]) =>
       String(url).includes("/api/meals/search"),
     );
-    expect(new URL(String(searchCall?.[0])).searchParams.get("q")).toBe(
+    expect(
+      new URL(String(searchCall?.[0]), window.location.origin).searchParams.get("q"),
+    ).toBe(
       "chicken",
     );
   });
