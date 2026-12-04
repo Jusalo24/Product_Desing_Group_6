@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -554,5 +554,83 @@ describe("RecipeDetailPage ingredient matching", () => {
       await screen.findByText("Add ingredients before calculating nutrition."),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Calculate nutrition" })).toBeDisabled();
+  });
+
+  it("shows an error without calling the API for an invalid recipe id", async () => {
+    render(
+      <MemoryRouter initialEntries={["/recipes/abc"]}>
+        <Routes>
+          <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText("Could not load recipe: Invalid recipe ID."),
+    ).toBeVisible();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores stale Fineli suggestion responses when a newer search finishes first", async () => {
+    const firstCandidate = {
+      id: "100",
+      name: "Olive oil",
+      nutrients_per_100g: { energy_kcal: 884 },
+      detailed_nutrients: [],
+      units: [],
+      source: partialEstimate.source,
+    };
+    const secondCandidate = {
+      ...firstCandidate,
+      id: "200",
+      name: "Extra virgin olive oil",
+    };
+    let resolveFirst!: (response: Response) => void;
+    let suggestionCall = 0;
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/recipes/3") return jsonResponse(recipe);
+      if (url.pathname === "/api/recipes/3/nutrition") return jsonResponse({}, 404);
+      if (url.pathname === "/api/ingredients/suggestions") {
+        suggestionCall += 1;
+        if (suggestionCall === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return jsonResponse([secondCandidate]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/recipes/3"]}>
+        <Routes>
+          <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Find Fineli match" }));
+    const searchInput = await screen.findByRole("searchbox", {
+      name: "Search Fineli for olive oil",
+    });
+    await user.clear(searchInput);
+    await user.type(searchInput, "extra virgin{Enter}");
+
+    expect(
+      await screen.findByRole("button", { name: "Use Extra virgin olive oil" }),
+    ).toBeVisible();
+
+    resolveFirst(jsonResponse([firstCandidate]));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "Use Olive oil" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("button", { name: "Use Extra virgin olive oil" }),
+    ).toBeVisible();
   });
 });

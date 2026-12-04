@@ -42,6 +42,7 @@ export default function RecipeDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const matchRequestSequenceRef = useRef<Record<number, number>>({});
 
   useEffect(() => {
     function closeMenu(event: MouseEvent) {
@@ -65,8 +66,32 @@ export default function RecipeDetailPage() {
 
   useEffect(() => {
     let active = true;
+    setRecipe(null);
+    setNutrition(null);
+    setError(null);
+    setNutritionError(null);
+    setMenuOpen(false);
+    setEditingIngredients(false);
+    setDraftIngredients([]);
+    setIngredientError(null);
+    setSuggestions({});
+    setOpenMatchPanels({});
+    setMatchQueries({});
+    setBusyIngredientIds({});
+    setMatchErrors({});
+    setDeleteError(null);
+    matchRequestSequenceRef.current = {};
+
+    const recipeId = id && /^\d+$/.test(id) ? Number(id) : NaN;
+    if (!Number.isSafeInteger(recipeId) || recipeId <= 0) {
+      setError("Invalid recipe ID.");
+      return () => {
+        active = false;
+      };
+    }
+
     api
-      .getRecipe(Number(id))
+      .getRecipe(recipeId)
       .then((loadedRecipe) => {
         if (active) setRecipe(loadedRecipe);
       })
@@ -74,7 +99,7 @@ export default function RecipeDetailPage() {
         if (active) setError(e.message);
       });
     api
-      .getNutrition(Number(id))
+      .getNutrition(recipeId)
       .then((estimate) => {
         if (active) setNutrition(estimate);
       })
@@ -109,9 +134,12 @@ export default function RecipeDetailPage() {
 
   async function findFineliMatches(ingredientId: number, query: string) {
     const trimmed = query.trim();
+    const sequence = (matchRequestSequenceRef.current[ingredientId] ?? 0) + 1;
+    matchRequestSequenceRef.current[ingredientId] = sequence;
     setOpenMatchPanels((current) => ({ ...current, [ingredientId]: true }));
     setMatchQueries((current) => ({ ...current, [ingredientId]: query }));
     if (!trimmed) {
+      setBusyIngredientIds((current) => ({ ...current, [ingredientId]: false }));
       setMatchErrors((errors) => ({
         ...errors,
         [ingredientId]: "Enter a search term for Fineli.",
@@ -122,24 +150,35 @@ export default function RecipeDetailPage() {
     setMatchErrors((errors) => ({ ...errors, [ingredientId]: "" }));
     try {
       const candidates = await api.suggestIngredients(trimmed);
-      setSuggestions((current) => ({ ...current, [ingredientId]: candidates }));
+      if (matchRequestSequenceRef.current[ingredientId] === sequence) {
+        setSuggestions((current) => ({ ...current, [ingredientId]: candidates }));
+      }
     } catch (err) {
-      setMatchErrors((errors) => ({
-        ...errors,
-        [ingredientId]: err instanceof Error ? err.message : "Could not search Fineli foods.",
-      }));
+      if (matchRequestSequenceRef.current[ingredientId] === sequence) {
+        setMatchErrors((errors) => ({
+          ...errors,
+          [ingredientId]: err instanceof Error ? err.message : "Could not search Fineli foods.",
+        }));
+      }
     } finally {
-      setBusyIngredientIds((current) => ({ ...current, [ingredientId]: false }));
+      if (matchRequestSequenceRef.current[ingredientId] === sequence) {
+        setBusyIngredientIds((current) => ({ ...current, [ingredientId]: false }));
+      }
     }
   }
 
   function closeMatchPanel(ingredientId: number) {
+    matchRequestSequenceRef.current[ingredientId] =
+      (matchRequestSequenceRef.current[ingredientId] ?? 0) + 1;
     setOpenMatchPanels((current) => ({ ...current, [ingredientId]: false }));
+    setBusyIngredientIds((current) => ({ ...current, [ingredientId]: false }));
     setMatchErrors((errors) => ({ ...errors, [ingredientId]: "" }));
   }
 
   async function confirmFineliMatch(ingredientId: number, food: FineliFood) {
     if (!recipe) return;
+    matchRequestSequenceRef.current[ingredientId] =
+      (matchRequestSequenceRef.current[ingredientId] ?? 0) + 1;
     setBusyIngredientIds((current) => ({ ...current, [ingredientId]: true }));
     setMatchErrors((errors) => ({ ...errors, [ingredientId]: "" }));
     try {
@@ -460,7 +499,6 @@ export default function RecipeDetailPage() {
                         <button
                           type="submit"
                           className="button secondary"
-                          disabled={!!busyIngredientIds[i.id]}
                         >
                           Search
                         </button>
