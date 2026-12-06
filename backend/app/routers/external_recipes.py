@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
+from app.auth import AuthContext, get_current_identity, verify_csrf_dependency
 from app.config import settings
 from app.database import SessionLocal, get_db
 from app.integrations.fineli.client import ExternalProviderError
@@ -86,7 +87,9 @@ def _call_meal(method, *args):
         client.close()
 
 
-def _saved_external_recipe(db: Session, external_id: str) -> models.Recipe | None:
+def _saved_external_recipe(
+    db: Session, external_id: str, owner_id: int
+) -> models.Recipe | None:
     return db.scalar(
         select(models.Recipe)
         .join(models.RecipeSource)
@@ -95,6 +98,8 @@ def _saved_external_recipe(db: Session, external_id: str) -> models.Recipe | Non
             selectinload(models.Recipe.source),
         )
         .where(
+            models.Recipe.owner_id == owner_id,
+            models.RecipeSource.owner_id == owner_id,
             models.RecipeSource.provider == "TheMealDB",
             models.RecipeSource.external_id == external_id,
         )
@@ -199,13 +204,15 @@ def get_external_recipe(external_id: str):
     "/id/{external_id}/import",
     response_model=schemas.RecipeRead,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_dependency)],
 )
 def import_external_recipe(
     external_id: str,
     response: Response,
+    identity: AuthContext = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ):
-    existing = _saved_external_recipe(db, external_id)
+    existing = _saved_external_recipe(db, external_id, identity.user.id)
     if existing is not None:
         response.status_code = status.HTTP_200_OK
         return existing
@@ -244,11 +251,13 @@ def import_external_recipe(
         fineli_client.close()
 
     recipe = models.Recipe(
+        owner_id=identity.user.id,
         title=meal["name"],
         description="",
         instructions=meal.get("instructions") or "",
         ingredients=ingredient_models,
         source=models.RecipeSource(
+            owner_id=identity.user.id,
             provider="TheMealDB",
             external_id=external_id,
             provider_url=source.get("source_url"),
@@ -270,7 +279,7 @@ def import_external_recipe(
         db.commit()
     except IntegrityError:
         db.rollback()
-        existing = _saved_external_recipe(db, external_id)
+        existing = _saved_external_recipe(db, external_id, identity.user.id)
         if existing is None:
             raise
         response.status_code = status.HTTP_200_OK

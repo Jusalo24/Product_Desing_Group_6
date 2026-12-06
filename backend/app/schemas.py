@@ -1,7 +1,19 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+class AuthCredentials(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=128)
+
+
+class AuthSessionRead(BaseModel):
+    account_type: Literal["anonymous", "registered"]
+    email: str | None = None
+    csrf_token: str
+    google_enabled: bool
 
 
 class IngredientBase(BaseModel):
