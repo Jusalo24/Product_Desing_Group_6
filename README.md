@@ -11,7 +11,8 @@ School project: a recipe search, management, and nutrition estimation web applic
 ## Features
 
 - **External recipe search & import (TheMealDB)**: Search meals on the homepage (`/`, `/meals/search`), view recipe details with images and source attribution, and import them into your local recipe library (`POST /api/external-recipes/id/{external_id}/import`, deduplicated by provider ID). Fineli provides whole-recipe estimates for calories, protein, carbohydrates, fat, fiber, sugars, saturated fat, and salt, with nutrient-specific coverage-aware filters. Additional browse/filter/lookup routes live under `/api/external-recipes/...`.
-- **Custom recipes & ingredient editing**: Create your own recipes (`/new`) with optional Fineli food matching, browse saved recipes (`/my-recipes`), edit saved ingredient quantities and units (`PUT /api/recipes/{id}/ingredients` via **Edit ingredients**), and delete recipes.
+- **Anonymous accounts and login**: Browse publicly without signing up; guest recipes are private to the browser session. Register or log in with email/password or Google, and guest recipes transfer to the account. Registered recipes are private to their owner.
+- **Custom recipes & ingredient editing**: Create your own recipes (`/new`) with optional Fineli food matching, browse your saved recipes (`/my-recipes`), edit saved ingredient quantities and units (`PUT /api/recipes/{id}/ingredients` via **Edit ingredients**), and delete recipes.
 - **Fineli ingredient matching (auto & manual)**: Automatically match imported or unmapped ingredients (`POST /api/recipes/{id}/ingredients/auto-match`) using curated TheMealDB-to-Fineli mappings (`ingredient_mappings`) and exact basic-food lookups, or manually search and confirm candidates per ingredient (`/api/ingredients/suggestions`, `/api/ingredients/search`, `PUT /api/recipes/{id}/ingredients/{ingredient_id}/nutrition-source`).
 - **Unit & measure conversions**: Parse recipe amounts (metric `g`/`kg`/`ml`/`l`, fractions, negligible phrases like `"to taste"`, and Fineli household units from `fineli_food_units`) into grams with explicit `conversion_status` tracking (`exact`, `estimated`, `negligible`, `unknown`, `unmatched`).
 - **Nutrition calculation**: Calculate and store recipe nutrition snapshots (`POST /api/recipes/{id}/nutrition/recalculate`, `GET /api/recipes/{id}/nutrition`), including normalized core macros, per-serving values, detailed Fineli micronutrients, ingredient coverage, and per-ingredient inclusion/skip reasons.
@@ -36,20 +37,22 @@ recipe-app/
 │       ├── main.py                  # FastAPI app, CORS, router registration, startup checks
 │       ├── config.py                # settings from environment / .env
 │       ├── database.py              # engine, session, get_db, additive schema/index helpers
-│       ├── models.py                # SQLAlchemy tables (Recipe, Ingredient, RecipeSource,
-│       │                            #   IngredientMapping, ExternalCacheEntry, Nutrition*, Fineli*)
+│       ├── models.py                # SQLAlchemy tables (User/session, Recipe, Ingredient,
+│       │                            #   RecipeSource, Nutrition*, Fineli*, and mappings)
 │       ├── schemas.py               # Pydantic request/response models
 │       ├── data/                    # curated Fineli aliases & TheMealDB-to-Fineli mappings
 │       ├── integrations/
 │       │   ├── fineli/              # Fineli local/HTTP clients, factory, matching, measure conversion
 │       │   └── themealdb/           # TheMealDB API client
 │       ├── routers/
+│       │   ├── auth.py              # anonymous sessions, email/password and Google login
 │       │   ├── recipes.py           # /api/recipes CRUD, ingredient editing & matching
 │       │   ├── external_recipes.py  # /api/external-recipes browse, lookup & import
 │       │   ├── meals.py             # /api/meals/search endpoint
 │       │   ├── ingredients.py       # /api/ingredients Fineli search & suggestions
 │       │   └── nutrition.py         # /api/recipes/{id}/nutrition calculation & retrieval
 │       └── scripts/
+│           ├── bootstrap_legacy_owner.py # assign pre-account recipes to designated owner
 │           ├── download_fineli.py   # stages Fineli CSVs from the Rel20 ZIP
 │           ├── import_fineli.py     # imports Fineli foods, components, nutrients & units
 │           ├── import_mappings.py   # imports curated TheMealDB-to-Fineli mappings
@@ -134,7 +137,24 @@ python -m uvicorn app.main:app --reload
 Wait for `Application startup complete`. The API health check is
 http://localhost:8000/api/health, and interactive API docs are at
 http://localhost:8000/docs. Missing tables, additive columns, and PostgreSQL search
-indexes are created automatically on startup.
+indexes are created automatically on startup. For a fresh database, set up Google OAuth
+only if you want Google sign-in:
+
+1. Create a Google OAuth client and add this authorized redirect URI:
+   `http://localhost:8000/api/auth/google/callback`
+2. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `OAUTH_STATE_SECRET` in
+   `backend/.env`. Generate the state secret with:
+
+   ```powershell
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+
+Never commit `backend/.env` or its secrets. Email/password sign-in works without Google
+credentials.
+
+For production, set `SESSION_COOKIE_SECURE=true` so browsers send the session cookie
+only over HTTPS. Keep `OAUTH_STATE_SECRET` private and use the exact public callback
+URL configured for the Google OAuth client.
 
 To update an existing database schema manually without starting the API server, run
 from `backend/`:
@@ -142,6 +162,19 @@ from `backend/`:
 ```powershell
 python -m app.scripts.migrate_db
 ```
+
+For an existing database that already contains recipes, add `LEGACY_OWNER_EMAIL` to
+`backend/.env`, run the migration above, then provision the designated owner and
+backfill the old recipes:
+
+```powershell
+python -m app.scripts.bootstrap_legacy_owner
+```
+
+The command prompts for the owner's password if the account does not already have one.
+The application refuses to start while existing recipes remain unowned. The migration
+currently supports existing PostgreSQL databases; do not run it against an old SQLite
+database.
 
 To check the API from another PowerShell terminal:
 
@@ -333,5 +366,5 @@ extensions. Select the Python interpreter at `backend/.venv`. There is also a
 - Edit recipe metadata and ingredient list (title, description, instructions, servings, and adding/removing ingredients; editing existing ingredient quantities/units is already supported via `PUT /api/recipes/{id}/ingredients` and the **Edit ingredients** view)
 - Categories / tags (many-to-many table)
 - Custom recipe images (upload or URL for user-created and saved recipes; external TheMealDB search cards already show images and imports store `image_url`)
-- User accounts and login
-- Switch from `create_all` and `migrate_db.py` to Alembic migrations when the schema starts changing destructively
+- Password reset and email verification
+- Adopt Alembic for future schema changes; back up existing PostgreSQL databases before running ownership migrations
