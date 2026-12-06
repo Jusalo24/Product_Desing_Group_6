@@ -1,4 +1,6 @@
 import type {
+  AuthCredentials,
+  AuthSession,
   FineliFood,
   Ingredient,
   NutritionResponse,
@@ -7,18 +9,49 @@ import type {
   RecipeIngredientsUpdate,
 } from "./types";
 
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null) {
+  csrfToken = token;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (!["GET", "HEAD", "OPTIONS"].includes(method) && csrfToken) {
+    headers.set("X-CSRF-Token", csrfToken);
+  }
   const res = await fetch(`/api${path}`, {
-    headers: { "Content-Type": "application/json" },
     ...init,
+    headers,
+    credentials: "same-origin",
   });
   if (!res.ok) {
-    throw new Error(`${res.status} ${res.statusText}`);
+    const body = await res.json().catch(() => null);
+    const detail = body?.detail;
+    const message =
+      typeof detail === "string" ? detail : `${res.status} ${res.statusText}`;
+    throw new Error(message);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
 export const api = {
+  getAuthSession: () => request<AuthSession>("/auth/session"),
+  register: (data: AuthCredentials) =>
+    request<AuthSession>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  login: (data: AuthCredentials) =>
+    request<AuthSession>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  logout: () => request<AuthSession>("/auth/logout", { method: "POST" }),
   searchIngredients: (query: string) =>
     request<FineliFood[]>(`/ingredients/search?q=${encodeURIComponent(query)}`),
   suggestIngredients: (query: string) => {

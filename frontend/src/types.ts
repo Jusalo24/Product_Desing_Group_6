@@ -42,6 +42,18 @@ export interface Recipe {
   source?: RecipeSource | null;
 }
 
+export interface AuthSession {
+  account_type: "anonymous" | "registered";
+  email: string | null;
+  csrf_token: string;
+  google_enabled: boolean;
+}
+
+export interface AuthCredentials {
+  email: string;
+  password: string;
+}
+
 export interface RecipeSource {
   provider: string;
   external_id: string;

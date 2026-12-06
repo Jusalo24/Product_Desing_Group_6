@@ -17,7 +17,16 @@ describe("App routes", () => {
 
   beforeEach(() => {
     vi.stubGlobal("fetch", fetchMock);
-    fetchMock.mockResolvedValue(jsonResponse([]));
+    fetchMock.mockImplementation(async (input) =>
+      String(input).includes("/api/auth/session")
+        ? jsonResponse({
+            account_type: "anonymous",
+            email: null,
+            csrf_token: "guest-csrf-token",
+            google_enabled: false,
+          })
+        : jsonResponse([]),
+    );
   });
 
   afterEach(() => {
@@ -26,7 +35,7 @@ describe("App routes", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens the homepage with example recipes and a header search", () => {
+  it("opens the homepage with example recipes and initializes guest auth", async () => {
     render(
       <MemoryRouter initialEntries={["/"]}>
         <App />
@@ -35,7 +44,11 @@ describe("App routes", () => {
 
     expect(screen.getByRole("heading", { name: "Dinner tonight" })).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search recipes" })).toBeVisible();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await screen.findByText(/guest account/i)).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/session",
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
   });
 
   it("searches from the header search box", async () => {
@@ -96,9 +109,18 @@ describe("App routes", () => {
   it("returns to saved recipes after deleting a recipe", async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    fetchMock
-      .mockResolvedValueOnce(
-        jsonResponse({
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path.endsWith("/api/auth/session")) {
+        return jsonResponse({
+          account_type: "anonymous",
+          email: null,
+          csrf_token: "guest-csrf-token",
+          google_enabled: false,
+        });
+      }
+      if (path.endsWith("/api/recipes/1") && init?.method !== "DELETE") {
+        return jsonResponse({
           id: 1,
           title: "Test recipe",
           description: "",
@@ -107,10 +129,16 @@ describe("App routes", () => {
           servings: null,
           created_at: "2026-01-01T00:00:00Z",
           ingredients: [],
-        }),
-      )
-      .mockResolvedValueOnce(jsonResponse(null, 204))
-      .mockResolvedValueOnce(jsonResponse([]));
+        });
+      }
+      if (path.endsWith("/nutrition")) {
+        return jsonResponse({ detail: "Nutrition has not been calculated" }, 404);
+      }
+      if (init?.method === "DELETE") {
+        return jsonResponse(null, 204);
+      }
+      return jsonResponse([]);
+    });
 
     render(
       <MemoryRouter initialEntries={["/recipes/1"]}>
@@ -123,5 +151,47 @@ describe("App routes", () => {
 
     expect(confirm).toHaveBeenCalledWith("Delete this recipe?");
     expect(await screen.findByText("No recipes yet.")).toBeVisible();
+  });
+
+  it("signs out and replaces the registered navigation with guest actions", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input);
+      if (path.endsWith("/api/auth/session")) {
+        return jsonResponse({
+          account_type: "registered",
+          email: "cook@example.com",
+          csrf_token: "registered-csrf-token",
+          google_enabled: false,
+        });
+      }
+      if (path.endsWith("/api/auth/logout")) {
+        return jsonResponse({
+          account_type: "anonymous",
+          email: null,
+          csrf_token: "new-guest-csrf-token",
+          google_enabled: false,
+        });
+      }
+      return jsonResponse([]);
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-recipes"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByText(/guest account/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Log in" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    const logout = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/api/auth/logout"),
+    );
+    expect(new Headers(logout?.[1]?.headers).get("X-CSRF-Token")).toBe(
+      "registered-csrf-token",
+    );
   });
 });
