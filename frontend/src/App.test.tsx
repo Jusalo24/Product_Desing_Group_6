@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -35,7 +35,8 @@ describe("App routes", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens the homepage with example recipes and initializes guest auth", async () => {
+  it("routes guest account access to signup", async () => {
+    const user = userEvent.setup();
     render(
       <MemoryRouter initialEntries={["/"]}>
         <App />
@@ -45,10 +46,21 @@ describe("App routes", () => {
     expect(screen.getByRole("heading", { name: "Dinner tonight" })).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search recipes" })).toBeVisible();
     expect(await screen.findByText(/guest account/i)).toBeVisible();
+    const navigation = within(
+      screen.getByRole("navigation", { name: "Main navigation" }),
+    );
+    expect(navigation.getByRole("link", { name: "Account" })).toBeVisible();
+    expect(navigation.queryByRole("link", { name: "Log in" })).not.toBeInTheDocument();
+    expect(navigation.queryByRole("link", { name: "Sign up" })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/auth/session",
       expect.objectContaining({ credentials: "same-origin" }),
     );
+
+    await user.click(screen.getByRole("link", { name: "Account" }));
+    expect(
+      await screen.findByRole("heading", { name: "Create an account" }),
+    ).toBeVisible();
   });
 
   it("searches from the header search box", async () => {
@@ -155,7 +167,7 @@ describe("App routes", () => {
     expect(await screen.findByText("No recipes yet.")).toBeVisible();
   });
 
-  it("signs out and replaces the registered navigation with guest actions", async () => {
+  it("opens the registered account page and signs out to signup", async () => {
     const user = userEvent.setup();
     fetchMock.mockImplementation(async (input) => {
       const path = String(input);
@@ -184,11 +196,19 @@ describe("App routes", () => {
       </MemoryRouter>,
     );
 
-    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await user.click(await screen.findByRole("link", { name: "Account" }));
+    expect(await screen.findByRole("heading", { name: "Your account" })).toBeVisible();
+    expect(screen.getByText("cook@example.com")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
 
-    expect(await screen.findByText(/guest account/i)).toBeVisible();
-    expect(screen.getByRole("link", { name: "Log in" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Create an account" }),
+    ).toBeVisible();
+    const navigation = within(
+      screen.getByRole("navigation", { name: "Main navigation" }),
+    );
+    expect(navigation.getByRole("link", { name: "Account" })).toBeVisible();
+    expect(navigation.queryByRole("link", { name: "Log in" })).not.toBeInTheDocument();
     const logout = fetchMock.mock.calls.find(([url]) =>
       String(url).endsWith("/api/auth/logout"),
     );

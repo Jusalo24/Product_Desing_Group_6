@@ -1,15 +1,14 @@
-import { useState } from "react";
-import { Link, NavLink, Route, Routes } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes } from "react-router-dom";
 import RecipeListPage from "./pages/RecipeListPage";
 import RecipeDetailPage from "./pages/RecipeDetailPage";
 import RecipeFormPage from "./pages/RecipeFormPage";
 import MealSearchPage from "./pages/MealSearchPage";
+import AccountPage from "./pages/AccountPage";
 import Logo from "./components/Logo";
 import HeaderSearch from "./components/HeaderSearch";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
-import { api } from "./api";
 
 export default function App() {
   return (
@@ -20,17 +19,7 @@ export default function App() {
 }
 
 function AppContent() {
-  const { session, error: authError, refresh, updateSession } = useAuth();
-  const [logoutError, setLogoutError] = useState<string | null>(null);
-
-  async function handleLogout() {
-    setLogoutError(null);
-    try {
-      updateSession(await api.logout());
-    } catch (error) {
-      setLogoutError((error as Error).message);
-    }
-  }
+  const { session, error: authError, refresh } = useAuth();
 
   return (
     <>
@@ -48,16 +37,7 @@ function AppContent() {
               <NavLink to="/meals/search">Browse recipes</NavLink>
               <NavLink to="/my-recipes">My recipes</NavLink>
               <NavLink to="/new">New recipe</NavLink>
-              {session?.account_type === "registered" ? (
-                <button className="text-button" type="button" onClick={handleLogout}>
-                  Sign out
-                </button>
-              ) : (
-                <>
-                  <NavLink to="/login">Log in</NavLink>
-                  <NavLink to="/signup">Sign up</NavLink>
-                </>
-              )}
+              <NavLink to="/account">Account</NavLink>
             </nav>
           </div>
         </div>
@@ -76,7 +56,6 @@ function AppContent() {
           </button>
         </div>
       )}
-      {logoutError && <p className="auth-alert" role="alert">Could not sign out: {logoutError}</p>}
       <div className="tagline-band">
         <span>Search it</span>
         <span className="tagline-band__script">cook it</span>
@@ -90,6 +69,7 @@ function AppContent() {
           <Route path="/my-recipes/new" element={<RecipeFormPage />} />
           <Route path="/new" element={<RecipeFormPage />} />
           <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+          <Route path="/account" element={<AccountRoute />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<RegisterPage />} />
           <Route path="*" element={<p>Page not found.</p>} />
@@ -97,4 +77,23 @@ function AppContent() {
       </main>
     </>
   );
+}
+
+function AccountRoute() {
+  const { session, loading } = useAuth();
+
+  if (loading) {
+    return <p role="status">Loading account...</p>;
+  }
+  if (session?.account_type === "anonymous") {
+    return <Navigate to="/signup" replace />;
+  }
+  if (!session) {
+    return (
+      <p role="status">
+        Account details are unavailable. Retry loading your session to continue.
+      </p>
+    );
+  }
+  return <AccountPage session={session} />;
 }
