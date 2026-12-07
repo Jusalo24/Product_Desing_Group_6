@@ -163,18 +163,35 @@ from `backend/`:
 python -m app.scripts.migrate_db
 ```
 
-For an existing database that already contains recipes, add `LEGACY_OWNER_EMAIL` to
-`backend/.env`, run the migration above, then provision the designated owner and
-backfill the old recipes:
+If the backend reports that recipe ownership migration is incomplete, first update the
+database schema:
+
+```powershell
+python -m app.scripts.migrate_db
+```
+
+**Recommended: preserve the recipes.** Set `LEGACY_OWNER_EMAIL` in `backend/.env`, then
+provision that owner and assign the existing recipes:
 
 ```powershell
 python -m app.scripts.bootstrap_legacy_owner
 ```
 
 The command prompts for the owner's password if the account does not already have one.
-The application refuses to start while existing recipes remain unowned. The migration
-currently supports existing PostgreSQL databases; do not run it against an old SQLite
-database.
+
+If the unowned recipes are confirmed disposable, you can instead permanently delete them
+and their associated sources, ingredients, and nutrition-calculation data:
+
+```powershell
+python -m app.scripts.delete_legacy_recipes
+```
+
+Review the deletion summary and type `DELETE` to confirm. Back up the database first.
+For non-interactive use, pass `--yes` only after reviewing the summary. The script deletes
+only recipes whose `owner_id` is null; unowned source records attached to other recipes
+are left untouched and reported. The application refuses to start while unowned recipes
+or source records remain. Ownership schema changes for existing databases currently
+support PostgreSQL; do not run them against an old SQLite database.
 
 To check the API from another PowerShell terminal:
 
