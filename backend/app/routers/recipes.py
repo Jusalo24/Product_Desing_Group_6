@@ -139,7 +139,7 @@ def list_recipes(
         for recipe_id, values, run_status in summary_rows
     }
     for recipe in recipes:
-        recipe.nutrition_summary = summaries.get(recipe.id)
+        setattr(recipe, "nutrition_summary", summaries.get(recipe.id))
     return recipes
 
 
