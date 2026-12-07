@@ -8,9 +8,14 @@ from app.database import get_db
 from app.integrations.fineli.client import ExternalProviderError
 from app.integrations.fineli.factory import get_fineli_client
 from app.integrations.fineli.local_client import FineliFoodNotFound, LocalFineliClient
-from app.integrations.fineli.matching import AUTO_MATCH_CONFIDENCES, lookup_mapping
+from app.integrations.fineli.matching import (
+    AUTO_MATCH_CONFIDENCES,
+    lookup_mapping,
+    lookup_mappings,
+    normalize_ingredient_name,
+)
 from app.integrations.fineli.measure import convert_measure_to_grams
-from app.integrations.themealdb.client import TheMealDbClient
+from app.routers.external_recipes import cached_search_meals
 from app.routers.recipes import apply_fineli_match_to_ingredient
 
 router = APIRouter(prefix="/meals", tags=["meals"])
@@ -31,20 +36,27 @@ def _nutrition_preview(
     meal: dict[str, Any],
     db: Session,
     fineli_client: LocalFineliClient,
+    *,
+    mappings: dict[str, dict[str, Any]] | None = None,
+    foods_cache: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     totals = {field: 0.0 for field in PREVIEW_NUTRIENTS}
     metric_ingredients = {field: 0 for field in PREVIEW_NUTRIENTS}
     included = 0
     negligible = 0
     ingredients = meal.get("ingredients", [])
-    foods: dict[str, dict[str, Any]] = {}
+    foods = foods_cache if foods_cache is not None else {}
 
     for item in ingredients:
         ingredient = models.Ingredient(
             name=item["name"],
             amount=item.get("amount") or "",
         )
-        mapping = lookup_mapping(db, ingredient.name)
+        mapping = (
+            mappings.get(normalize_ingredient_name(ingredient.name))
+            if mappings is not None
+            else lookup_mapping(db, ingredient.name)
+        )
         if (
             mapping
             and mapping.get("fineli_id")
@@ -60,7 +72,9 @@ def _nutrition_preview(
                 food = None
 
             if food is not None:
-                apply_fineli_match_to_ingredient(ingredient, food, db)
+                apply_fineli_match_to_ingredient(
+                    ingredient, food, db, mapping=mapping
+                )
 
         if ingredient.conversion_status == "negligible":
             negligible += 1
@@ -127,17 +141,21 @@ def search_meals(
     if not query:
         raise HTTPException(status_code=422, detail="Search query cannot be blank")
 
-    client = TheMealDbClient()
     try:
-        meals = client.search(query)
+        meals = cached_search_meals(db, query)
     except ExternalProviderError as exc:
         raise HTTPException(
             status_code=502,
             detail={"code": "external_provider_unavailable", "message": "External recipe provider unavailable"},
         ) from exc
-    finally:
-        client.close()
 
+    all_ingredient_names = [
+        ingredient["name"]
+        for meal in meals
+        for ingredient in meal.get("ingredients", [])
+    ]
+    mappings_by_key = lookup_mappings(db, all_ingredient_names)
+    foods_cache: dict[str, dict[str, Any]] = {}
     fineli_client = get_fineli_client(db)
     try:
         return [
@@ -159,7 +177,13 @@ def search_meals(
                     }
                     for ingredient in meal["ingredients"]
                 ],
-                "nutritionPreview": _nutrition_preview(meal, db, fineli_client),
+                "nutritionPreview": _nutrition_preview(
+                    meal,
+                    db,
+                    fineli_client,
+                    mappings=mappings_by_key,
+                    foods_cache=foods_cache,
+                ),
             }
             for meal in meals
         ]

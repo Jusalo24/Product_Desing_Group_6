@@ -105,6 +105,13 @@ a:hover {
   margin-top: 2rem;
 }
 
+.selected-meal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .selected-meal h2 {
   margin: 0.25rem 0 0.25rem;
 }
@@ -124,6 +131,10 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;
+  margin-top: 1rem;
+}
+
+.nutrition-filters__actions {
   margin-top: 1rem;
 }
 
@@ -457,6 +468,60 @@ a.feature-card:hover .feature-card__image {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 1rem;
+}
+
+.recipe-list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.recipe-list-search {
+  flex: 1 1 240px;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.recipe-list-search:focus,
+.recipe-list-sort select:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.recipe-list-sort {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.recipe-list-sort select {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.card__nutrition {
+  color: var(--accent);
+  font-family: var(--font-heading);
+  font-style: normal;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
 }
 
 /* Saved-recipe cards on "My recipes" */

@@ -5,7 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    database_url: str = "postgresql+psycopg://recipes:recipes@localhost:5432/recipes"
+    database_url: str = "postgresql+psycopg://recipes:recipes@localhost:5433/recipes"
     cors_origins: list[str] = ["http://localhost:5173"]
     frontend_base_url: str = "http://localhost:5173"
     google_client_id: str | None = None

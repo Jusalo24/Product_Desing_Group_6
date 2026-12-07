@@ -35,6 +35,9 @@ def _invalidate_nutrition_cache(recipe_id: int, db: Session) -> None:
         run.is_active = False
 
 
+_UNSET_MAPPING = object()
+
+
 def apply_fineli_match_to_ingredient(
     ingredient: models.Ingredient,
     food: dict,
@@ -42,6 +45,7 @@ def apply_fineli_match_to_ingredient(
     *,
     quantity: float | None = None,
     unit: str | None = None,
+    mapping: dict | None | object = _UNSET_MAPPING,
 ) -> None:
     """Assign Fineli source metadata and convert ingredient amount into grams."""
     if quantity is not None:
@@ -49,8 +53,16 @@ def apply_fineli_match_to_ingredient(
         ingredient.unit = unit
         ingredient.conversion_status = "exact"
     elif ingredient.fineli_id != food["id"] or ingredient.quantity is None:
-        mapping = lookup_mapping(db, ingredient.name)
-        default_weight = mapping.get("default_weight_g") if mapping else None
+        resolved_mapping = (
+            lookup_mapping(db, ingredient.name)
+            if mapping is _UNSET_MAPPING
+            else mapping
+        )
+        default_weight = (
+            resolved_mapping.get("default_weight_g")
+            if isinstance(resolved_mapping, dict)
+            else None
+        )
         conversion = convert_measure_to_grams(
             ingredient.amount,
             food.get("units", []),
@@ -96,10 +108,39 @@ def list_recipes(
     stmt = (
         select(models.Recipe)
         .where(models.Recipe.owner_id == identity.user.id)
-        .options(selectinload(models.Recipe.ingredients))
+        .options(
+            selectinload(models.Recipe.ingredients),
+            selectinload(models.Recipe.source),
+        )
         .order_by(models.Recipe.created_at.desc())
     )
-    return db.scalars(stmt).all()
+    recipes = list(db.scalars(stmt).all())
+    if not recipes:
+        return recipes
+    recipe_ids = [recipe.id for recipe in recipes]
+    summary_rows = db.execute(
+        select(
+            models.NutritionFact.recipe_id,
+            models.NutritionFact.values,
+            models.NutritionCalculationRun.status,
+        )
+        .join(
+            models.NutritionCalculationRun,
+            models.NutritionCalculationRun.id == models.NutritionFact.run_id,
+        )
+        .where(models.NutritionFact.recipe_id.in_(recipe_ids))
+    ).all()
+    summaries = {
+        recipe_id: schemas.RecipeNutritionSummary(
+            energy_kcal=values.get("energy_kcal") if isinstance(values, dict) else None,
+            protein_g=values.get("protein_g") if isinstance(values, dict) else None,
+            status=run_status,
+        )
+        for recipe_id, values, run_status in summary_rows
+    }
+    for recipe in recipes:
+        recipe.nutrition_summary = summaries.get(recipe.id)
+    return recipes
 
 
 @router.get("/{recipe_id}", response_model=schemas.RecipeRead)
@@ -122,6 +163,12 @@ def create_recipe(
     identity: AuthContext = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ):
+    for ingredient in payload.ingredients:
+        if (ingredient.quantity is None) != (ingredient.unit is None):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                "Quantity and unit must be provided together",
+            )
     data = payload.model_dump(exclude={"ingredients"})
     recipe = models.Recipe(**data, owner_id=identity.user.id)
     ingredient_models: list[models.Ingredient] = []
