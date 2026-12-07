@@ -8,6 +8,11 @@ import {
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import type { FineliFood } from "../types";
+import {
+  INGREDIENT_UNITS,
+  buildIngredientMeasurePayload,
+  type IngredientUnit,
+} from "../units";
 import "../styles/RecipeFormPage.css";
 
 interface IngredientRow {
@@ -15,7 +20,7 @@ interface IngredientRow {
   name: string;
   amount: string;
   quantity: string;
-  unit: "g" | "kg";
+  unit: IngredientUnit;
   fineliId: string | null;
 }
 
@@ -28,7 +33,7 @@ function hasFineliId(
 export default function RecipeFormPage() {
   const navigate = useNavigate();
   const nextRowKey = useRef(2);
-  const [title, setTitle] = useState("New recipe");
+  const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [prepMinutes, setPrepMinutes] = useState("");
@@ -43,7 +48,8 @@ export default function RecipeFormPage() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const searchSequence = useRef(0);
+  const rowTimersRef = useRef<Record<number, number>>({});
+  const rowSequencesRef = useRef<Record<number, number>>({});
   const ingredientListRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const suppressEnterSubmitRef = useRef(false);
@@ -60,6 +66,17 @@ export default function RecipeFormPage() {
     return () => document.removeEventListener("mousedown", closeSuggestions);
   }, []);
 
+  function suppressEnterSubmit() {
+    suppressEnterSubmitRef.current = true;
+    if (suppressTimerRef.current !== null) {
+      window.clearTimeout(suppressTimerRef.current);
+    }
+    suppressTimerRef.current = window.setTimeout(() => {
+      suppressEnterSubmitRef.current = false;
+      suppressTimerRef.current = null;
+    }, 300);
+  }
+
   useEffect(() => {
     const form = formRef.current;
     if (!form) return;
@@ -71,15 +88,21 @@ export default function RecipeFormPage() {
         event.target.closest(".ingredient-row") !== null
       ) {
         event.preventDefault();
+        suppressEnterSubmit();
       }
     }
 
-    form.addEventListener("keypress", preventIngredientEnterSubmit);
+    form.addEventListener("keydown", preventIngredientEnterSubmit, true);
+    form.addEventListener("keypress", preventIngredientEnterSubmit, true);
     return () => {
-      form.removeEventListener("keypress", preventIngredientEnterSubmit);
+      form.removeEventListener("keydown", preventIngredientEnterSubmit, true);
+      form.removeEventListener("keypress", preventIngredientEnterSubmit, true);
       if (suppressTimerRef.current !== null) {
         window.clearTimeout(suppressTimerRef.current);
       }
+      Object.values(rowTimersRef.current).forEach((timerId) => {
+        window.clearTimeout(timerId);
+      });
     };
   }, []);
 
@@ -89,75 +112,59 @@ export default function RecipeFormPage() {
     );
   }
 
-  const searchSignature = ingredients
-    .filter((row) => row.name.trim() && !row.fineliId)
-    .map((row) => `${row.rowKey}:${row.name.trim()}`)
-    .join("|");
-
-  useEffect(() => {
-    const queryRows = searchSignature
-      ? searchSignature.split("|").map((entry) => {
-          const splitAt = entry.indexOf(":");
-          return {
-            rowKey: Number(entry.slice(0, splitAt)),
-            query: entry.slice(splitAt + 1),
-          };
-        })
-      : [];
-
-    if (queryRows.length === 0) {
-      setSuggestions({});
-      setSearching({});
-      setSearchedRows({});
-      return;
+  function clearRowSearch(rowKey: number) {
+    if (rowTimersRef.current[rowKey] !== undefined) {
+      window.clearTimeout(rowTimersRef.current[rowKey]);
+      delete rowTimersRef.current[rowKey];
     }
-
-    const sequence = ++searchSequence.current;
-    const timeout = window.setTimeout(async () => {
-      setSearching(Object.fromEntries(queryRows.map(({ rowKey }) => [rowKey, true])));
-      setSearchError(null);
-      try {
-        const results = await Promise.all(
-          queryRows.map(
-            async ({ rowKey, query }) =>
-              [rowKey, await api.searchIngredients(query)] as const,
-          ),
-        );
-        if (sequence === searchSequence.current) {
-          setSuggestions(Object.fromEntries(results));
-          setSearchedRows(
-            Object.fromEntries(queryRows.map(({ rowKey }) => [rowKey, true])),
-          );
-        }
-      } catch {
-        if (sequence === searchSequence.current) {
-          setSearchError("Ingredient search failed. Try again.");
-          setSuggestions({});
-          setSearchedRows({});
-        }
-      } finally {
-        if (sequence === searchSequence.current) {
-          setSearching({});
-        }
-      }
-    }, 250);
-
-    return () => window.clearTimeout(timeout);
-  }, [searchSignature]);
+    rowSequencesRef.current[rowKey] = (rowSequencesRef.current[rowKey] ?? 0) + 1;
+  }
 
   function selectIngredient(rowKey: number, food: FineliFood) {
+    clearRowSearch(rowKey);
     updateIngredient(rowKey, { name: food.name, fineliId: food.id });
     setSuggestions((current) => ({ ...current, [rowKey]: [] }));
     setActiveSuggestion((current) => ({ ...current, [rowKey]: -1 }));
+    setSearching((current) => ({ ...current, [rowKey]: false }));
     setSearchedRows((current) => ({ ...current, [rowKey]: false }));
   }
 
   function changeIngredientName(rowKey: number, name: string) {
-    searchSequence.current += 1;
+    clearRowSearch(rowKey);
+    const sequence = rowSequencesRef.current[rowKey];
     updateIngredient(rowKey, { name, fineliId: null });
     setSuggestions((current) => ({ ...current, [rowKey]: [] }));
     setActiveSuggestion((current) => ({ ...current, [rowKey]: -1 }));
     setSearchedRows((current) => ({ ...current, [rowKey]: false }));
+
+    const query = name.trim();
+    if (!query) {
+      setSearching((current) => ({ ...current, [rowKey]: false }));
+      return;
+    }
+
+    rowTimersRef.current[rowKey] = window.setTimeout(async () => {
+      delete rowTimersRef.current[rowKey];
+      setSearching((current) => ({ ...current, [rowKey]: true }));
+      setSearchError(null);
+      try {
+        const results = await api.searchIngredients(query);
+        if (sequence === rowSequencesRef.current[rowKey]) {
+          setSuggestions((current) => ({ ...current, [rowKey]: results }));
+          setSearchedRows((current) => ({ ...current, [rowKey]: true }));
+        }
+      } catch {
+        if (sequence === rowSequencesRef.current[rowKey]) {
+          setSearchError("Ingredient search failed. Try again.");
+          setSuggestions((current) => ({ ...current, [rowKey]: [] }));
+          setSearchedRows((current) => ({ ...current, [rowKey]: false }));
+        }
+      } finally {
+        if (sequence === rowSequencesRef.current[rowKey]) {
+          setSearching((current) => ({ ...current, [rowKey]: false }));
+        }
+      }
+    }, 250);
   }
 
   function handleIngredientKeyDown(
@@ -189,14 +196,7 @@ export default function RecipeFormPage() {
     if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      suppressEnterSubmitRef.current = true;
-      if (suppressTimerRef.current !== null) {
-        window.clearTimeout(suppressTimerRef.current);
-      }
-      suppressTimerRef.current = window.setTimeout(() => {
-        suppressEnterSubmitRef.current = false;
-        suppressTimerRef.current = null;
-      }, 300);
+      suppressEnterSubmit();
       const activeIndex = activeSuggestion[rowKey] ?? -1;
       const selectedSuggestion =
         activeIndex >= 0 ? options[activeIndex] : options[0];
@@ -207,6 +207,7 @@ export default function RecipeFormPage() {
   }
 
   function removeIngredient(rowKey: number) {
+    clearRowSearch(rowKey);
     setIngredients((rows) => rows.filter((row) => row.rowKey !== rowKey));
     setSuggestions((current) => {
       const next = { ...current };
@@ -232,7 +233,19 @@ export default function RecipeFormPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (suppressEnterSubmitRef.current) {
+    const nativeSubmitter = (e.nativeEvent as SubmitEvent | undefined)?.submitter;
+    const isExplicitButtonSubmit = nativeSubmitter instanceof HTMLButtonElement;
+    if (
+      suppressEnterSubmitRef.current ||
+      (!isExplicitButtonSubmit &&
+        document.activeElement instanceof HTMLInputElement &&
+        document.activeElement.closest(".ingredient-row") !== null)
+    ) {
+      return;
+    }
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      setError("Enter a recipe title.");
       return;
     }
     const incompleteIngredient = ingredients.some(
@@ -258,20 +271,25 @@ export default function RecipeFormPage() {
     setError(null);
     try {
       const created = await api.createRecipe({
-        title,
+        title: trimmedTitle,
         description,
         instructions,
         prep_minutes: prepMinutes ? Number(prepMinutes) : null,
         servings: servings ? Number(servings) : null,
         ingredients: ingredients
           .filter(hasFineliId)
-          .map((ingredient) => ({
-            name: ingredient.name,
-            amount: ingredient.quantity ? `${ingredient.quantity} ${ingredient.unit}` : ingredient.amount,
-            quantity: ingredient.quantity ? Number(ingredient.quantity) : null,
-            unit: ingredient.quantity ? ingredient.unit : null,
-            fineli_id: ingredient.fineliId,
-          })),
+          .map((ingredient) => {
+            const measure = buildIngredientMeasurePayload(
+              ingredient.quantity,
+              ingredient.unit,
+              ingredient.amount,
+            );
+            return {
+              name: ingredient.name,
+              ...measure,
+              fineli_id: ingredient.fineliId,
+            };
+          }),
       });
       navigate(`/recipes/${created.id}`);
     } catch (err) {
@@ -281,13 +299,20 @@ export default function RecipeFormPage() {
   }
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className="form recipe-form">
+    <form ref={formRef} onSubmit={handleSubmit} className="form recipe-form" noValidate>
       <div className="recipe-header">
-        <h1 className="recipe-title-heading" aria-label={title}>
+        <h1 className="recipe-title-heading" aria-label={title.trim() || "New recipe"}>
           <input
             className="recipe-title"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              const nextTitle = e.target.value;
+              setTitle(nextTitle);
+              if (error === "Enter a recipe title." && nextTitle.trim()) {
+                setError(null);
+              }
+            }}
+            placeholder="New recipe"
             aria-label="Recipe title"
             required
           />
@@ -356,7 +381,7 @@ export default function RecipeFormPage() {
                 <span className="sr-only">Amount for ingredient {i + 1}</span>
                 <input
                   type="number"
-                  min={0}
+                  min="0.001"
                   step="any"
                   placeholder="Amount"
                   value={row.quantity}
@@ -367,7 +392,10 @@ export default function RecipeFormPage() {
                     })
                   }
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") e.preventDefault();
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      suppressEnterSubmit();
+                    }
                   }}
                   aria-label={`Amount for ingredient ${i + 1}`}
                 />
@@ -378,12 +406,15 @@ export default function RecipeFormPage() {
                   className="unit-select"
                   value={row.unit}
                   onChange={(e) =>
-                    updateIngredient(row.rowKey, { unit: e.target.value as "g" | "kg" })
+                    updateIngredient(row.rowKey, { unit: e.target.value as IngredientUnit })
                   }
                   aria-label={`Unit for ingredient ${i + 1}`}
                 >
-                  <option value="g">g</option>
-                  <option value="kg">kg</option>
+                  {INGREDIENT_UNITS.map((unitOption) => (
+                    <option key={unitOption} value={unitOption}>
+                      {unitOption}
+                    </option>
+                  ))}
                 </select>
               </label>
               <div className="recipe-field ingredient-field">
@@ -404,6 +435,11 @@ export default function RecipeFormPage() {
                   aria-label={`Ingredient ${i + 1}`}
                 />
                 {searching[row.rowKey] && <small className="field-hint">Searching Fineli…</small>}
+                {row.fineliId && !row.quantity.trim() && (
+                  <small className="field-hint">
+                    Add an amount to include this ingredient in nutrition.
+                  </small>
+                )}
                 {!searching[row.rowKey] &&
                   searchedRows[row.rowKey] &&
                   !row.fineliId &&

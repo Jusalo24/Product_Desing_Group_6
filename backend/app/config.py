@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    database_url: str = "postgresql+psycopg://recipes:recipes@localhost:5432/recipes"
+    database_url: str = "postgresql+psycopg://recipes:recipes@localhost:5433/recipes"
     cors_origins: list[str] = ["http://localhost:5173"]
     fineli_api_base_url: str = environ.get("FINELI_API_BASE_URL", "https://fineli.fi/fineli/api/v1")
     fineli_foods_path: str = environ.get("FINELI_FOODS_PATH", "foods")

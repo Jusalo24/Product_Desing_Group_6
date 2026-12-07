@@ -99,8 +99,9 @@ describe("MealSearchPage", () => {
       screen.getByLabelText("Minimum protein per recipe (g)"),
     ).toHaveAttribute("aria-valuetext", "No minimum");
     const [requestedUrl] = fetchMock.mock.calls[0];
-    expect(new URL(String(requestedUrl)).pathname).toBe("/api/meals/search");
-    expect(new URL(String(requestedUrl)).searchParams.get("q")).toBe(
+    const parsedUrl = new URL(String(requestedUrl), window.location.origin);
+    expect(parsedUrl.pathname).toBe("/api/meals/search");
+    expect(parsedUrl.searchParams.get("q")).toBe(
       "chicken & rice",
     );
 
@@ -338,5 +339,30 @@ describe("MealSearchPage", () => {
     await waitFor(() => {
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
+  });
+
+  it("focuses the selected recipe panel, closes it, and resets filters on demand", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "View recipe" }));
+    const selectedRegion = screen.getByRole("region", { name: meal.name });
+    expect(selectedRegion.querySelector("#selected-meal-title")).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("region", { name: meal.name }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("Filter by nutrition"));
+    fireEvent.change(
+      screen.getByLabelText("Maximum calories per recipe"),
+      { target: { value: "500" } },
+    );
+    expect(screen.getByText("Filter by nutrition (1 active)")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(screen.getByText("Filter by nutrition")).toBeVisible();
+    expect(screen.getByText("No limit")).toBeVisible();
   });
 });

@@ -30,6 +30,12 @@ export interface FineliFood {
   };
 }
 
+export interface RecipeNutritionSummary {
+  energy_kcal: number | null;
+  protein_g: number | null;
+  status: string;
+}
+
 export interface Recipe {
   id: number;
   title: string;
@@ -40,6 +46,7 @@ export interface Recipe {
   created_at: string;
   ingredients: Ingredient[];
   source?: RecipeSource | null;
+  nutrition_summary?: RecipeNutritionSummary | null;
 }
 
 export interface RecipeSource {
@@ -144,4 +151,53 @@ export interface NutritionResponse {
   detailed_totals: DetailedNutrientTotal[];
   coverage: NutritionCoverage;
   ingredient_results: NutritionIngredientResult[];
+}
+
+export type MealNutrientKey =
+  | "energyKcal"
+  | "proteinG"
+  | "carbohydratesG"
+  | "fatG"
+  | "fiberG"
+  | "sugarsG"
+  | "saturatedFatG"
+  | "saltG";
+
+export interface MealNutritionPreview {
+  energyKcal: number | null;
+  proteinG: number | null;
+  carbohydratesG: number | null;
+  fatG: number | null;
+  fiberG: number | null;
+  sugarsG: number | null;
+  saturatedFatG: number | null;
+  saltG: number | null;
+  completeFor: Record<MealNutrientKey, boolean>;
+  coverage: {
+    total_ingredients: number;
+    included_ingredients: number;
+    negligible_ingredients: number;
+    ratio: number;
+  };
+  status: "complete" | "partial" | "unavailable";
+}
+
+export interface MealSearchIngredient {
+  name: string;
+  measure: string | null;
+}
+
+export interface MealSearchResult {
+  id: string;
+  name: string;
+  category: string | null;
+  area: string | null;
+  instructions: string | null;
+  imageUrl: string | null;
+  tags: string[];
+  youtubeUrl: string | null;
+  sourceUrl: string | null;
+  creativeCommonsConfirmed: string | null;
+  ingredients: MealSearchIngredient[];
+  nutritionPreview: MealNutritionPreview;
 }
