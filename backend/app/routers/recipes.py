@@ -3,6 +3,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
 from app import models, schemas
+from app.auth import AuthContext, get_current_identity, verify_csrf_dependency
 from app.database import get_db
 from app.integrations.fineli.factory import get_fineli_client
 from app.integrations.fineli.local_client import FineliFoodNotFound
@@ -13,6 +14,7 @@ from app.integrations.fineli.matching import (
     normalize_ingredient_name,
 )
 from app.integrations.fineli.measure import convert_measure_to_grams
+from app.services.recipes import delete_recipe_record
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
 
@@ -86,10 +88,26 @@ def apply_fineli_match_to_ingredient(
     ingredient.fineli_name = food["name"]
 
 
+def _owned_recipe(recipe_id: int, owner_id: int, db: Session) -> models.Recipe:
+    recipe = db.scalar(
+        select(models.Recipe).where(
+            models.Recipe.id == recipe_id,
+            models.Recipe.owner_id == owner_id,
+        )
+    )
+    if recipe is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recipe not found")
+    return recipe
+
+
 @router.get("", response_model=list[schemas.RecipeRead])
-def list_recipes(db: Session = Depends(get_db)):
+def list_recipes(
+    identity: AuthContext = Depends(get_current_identity),
+    db: Session = Depends(get_db),
+):
     stmt = (
         select(models.Recipe)
+        .where(models.Recipe.owner_id == identity.user.id)
         .options(
             selectinload(models.Recipe.ingredients),
             selectinload(models.Recipe.source),
@@ -121,20 +139,30 @@ def list_recipes(db: Session = Depends(get_db)):
         for recipe_id, values, run_status in summary_rows
     }
     for recipe in recipes:
-        recipe.nutrition_summary = summaries.get(recipe.id)
+        setattr(recipe, "nutrition_summary", summaries.get(recipe.id))
     return recipes
 
 
 @router.get("/{recipe_id}", response_model=schemas.RecipeRead)
-def get_recipe(recipe_id: int, db: Session = Depends(get_db)):
-    recipe = db.get(models.Recipe, recipe_id)
-    if recipe is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recipe not found")
-    return recipe
+def get_recipe(
+    recipe_id: int,
+    identity: AuthContext = Depends(get_current_identity),
+    db: Session = Depends(get_db),
+):
+    return _owned_recipe(recipe_id, identity.user.id, db)
 
 
-@router.post("", response_model=schemas.RecipeRead, status_code=status.HTTP_201_CREATED)
-def create_recipe(payload: schemas.RecipeCreate, db: Session = Depends(get_db)):
+@router.post(
+    "",
+    response_model=schemas.RecipeRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_csrf_dependency)],
+)
+def create_recipe(
+    payload: schemas.RecipeCreate,
+    identity: AuthContext = Depends(get_current_identity),
+    db: Session = Depends(get_db),
+):
     for ingredient in payload.ingredients:
         if (ingredient.quantity is None) != (ingredient.unit is None):
             raise HTTPException(
@@ -142,7 +170,7 @@ def create_recipe(payload: schemas.RecipeCreate, db: Session = Depends(get_db)):
                 "Quantity and unit must be provided together",
             )
     data = payload.model_dump(exclude={"ingredients"})
-    recipe = models.Recipe(**data)
+    recipe = models.Recipe(**data, owner_id=identity.user.id)
     ingredient_models: list[models.Ingredient] = []
     has_fineli_ids = any(i.fineli_id for i in payload.ingredients)
     client = get_fineli_client(db) if has_fineli_ids else None
@@ -185,43 +213,33 @@ def create_recipe(payload: schemas.RecipeCreate, db: Session = Depends(get_db)):
     return recipe
 
 
-@router.delete("/{recipe_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_recipe(recipe_id: int, db: Session = Depends(get_db)):
-    recipe = db.get(models.Recipe, recipe_id)
-    if recipe is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recipe not found")
-    run_ids = select(models.NutritionCalculationRun.id).where(
-        models.NutritionCalculationRun.recipe_id == recipe_id
-    )
-    db.execute(delete(models.NutritionFact).where(models.NutritionFact.recipe_id == recipe_id))
-    db.execute(
-        delete(models.NutritionCalculationItem).where(
-            models.NutritionCalculationItem.run_id.in_(run_ids)
-        )
-    )
-    db.execute(
-        delete(models.NutritionIngredientResult).where(
-            models.NutritionIngredientResult.run_id.in_(run_ids)
-        )
-    )
-    db.execute(
-        delete(models.NutritionCalculationRun).where(
-            models.NutritionCalculationRun.recipe_id == recipe_id
-        )
-    )
-    db.delete(recipe)
+@router.delete(
+    "/{recipe_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(verify_csrf_dependency)],
+)
+def delete_recipe(
+    recipe_id: int,
+    identity: AuthContext = Depends(get_current_identity),
+    db: Session = Depends(get_db),
+):
+    recipe = _owned_recipe(recipe_id, identity.user.id, db)
+    delete_recipe_record(db, recipe)
     db.commit()
 
 
-@router.put("/{recipe_id}/ingredients", response_model=schemas.RecipeRead)
+@router.put(
+    "/{recipe_id}/ingredients",
+    response_model=schemas.RecipeRead,
+    dependencies=[Depends(verify_csrf_dependency)],
+)
 def update_ingredients(
     recipe_id: int,
     payload: schemas.RecipeIngredientsUpdate,
+    identity: AuthContext = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ):
-    recipe = db.get(models.Recipe, recipe_id)
-    if recipe is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recipe not found")
+    recipe = _owned_recipe(recipe_id, identity.user.id, db)
     if len(payload.ingredients) != len(recipe.ingredients):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -313,13 +331,16 @@ def update_ingredients(
 @router.put(
     "/{recipe_id}/ingredients/{ingredient_id}/nutrition-source",
     response_model=schemas.IngredientRead,
+    dependencies=[Depends(verify_csrf_dependency)],
 )
 def match_ingredient(
     recipe_id: int,
     ingredient_id: int,
     payload: schemas.IngredientMatch,
+    identity: AuthContext = Depends(get_current_identity),
     db: Session = Depends(get_db),
 ):
+    _owned_recipe(recipe_id, identity.user.id, db)
     ingredient = db.scalar(
         select(models.Ingredient).where(
             models.Ingredient.id == ingredient_id,
@@ -358,12 +379,18 @@ def match_ingredient(
     return ingredient
 
 
-@router.post("/{recipe_id}/ingredients/auto-match", response_model=schemas.RecipeRead)
-def auto_match_ingredients(recipe_id: int, db: Session = Depends(get_db)):
+@router.post(
+    "/{recipe_id}/ingredients/auto-match",
+    response_model=schemas.RecipeRead,
+    dependencies=[Depends(verify_csrf_dependency)],
+)
+def auto_match_ingredients(
+    recipe_id: int,
+    identity: AuthContext = Depends(get_current_identity),
+    db: Session = Depends(get_db),
+):
     """Match unmapped ingredients and fill quantities for existing matches when possible."""
-    recipe = db.get(models.Recipe, recipe_id)
-    if recipe is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Recipe not found")
+    recipe = _owned_recipe(recipe_id, identity.user.id, db)
 
     client = get_fineli_client(db)
     try:

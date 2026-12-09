@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -17,7 +17,16 @@ describe("App routes", () => {
 
   beforeEach(() => {
     vi.stubGlobal("fetch", fetchMock);
-    fetchMock.mockResolvedValue(jsonResponse([]));
+    fetchMock.mockImplementation(async (input) =>
+      String(input).includes("/api/auth/session")
+        ? jsonResponse({
+            account_type: "anonymous",
+            email: null,
+            csrf_token: "guest-csrf-token",
+            google_enabled: false,
+          })
+        : jsonResponse([]),
+    );
   });
 
   afterEach(() => {
@@ -26,7 +35,8 @@ describe("App routes", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens the homepage with example recipes and a header search", () => {
+  it("routes guest account access to signup", async () => {
+    const user = userEvent.setup();
     render(
       <MemoryRouter initialEntries={["/"]}>
         <App />
@@ -35,7 +45,22 @@ describe("App routes", () => {
 
     expect(screen.getByRole("heading", { name: "Dinner tonight" })).toBeVisible();
     expect(screen.getByRole("searchbox", { name: "Search recipes" })).toBeVisible();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await screen.findByText(/guest account/i)).toBeVisible();
+    const navigation = within(
+      screen.getByRole("navigation", { name: "Main navigation" }),
+    );
+    expect(navigation.getByRole("link", { name: "Account" })).toBeVisible();
+    expect(navigation.queryByRole("link", { name: "Log in" })).not.toBeInTheDocument();
+    expect(navigation.queryByRole("link", { name: "Sign up" })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/auth/session",
+      expect.objectContaining({ credentials: "same-origin" }),
+    );
+
+    await user.click(screen.getByRole("link", { name: "Account" }));
+    expect(
+      await screen.findByRole("heading", { name: "Create an account" }),
+    ).toBeVisible();
   });
 
   it("searches from the header search box", async () => {
@@ -98,9 +123,18 @@ describe("App routes", () => {
   it("returns to saved recipes after deleting a recipe", async () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    fetchMock
-      .mockResolvedValueOnce(
-        jsonResponse({
+    fetchMock.mockImplementation(async (input, init) => {
+      const path = String(input);
+      if (path.endsWith("/api/auth/session")) {
+        return jsonResponse({
+          account_type: "anonymous",
+          email: null,
+          csrf_token: "guest-csrf-token",
+          google_enabled: false,
+        });
+      }
+      if (path.endsWith("/api/recipes/1") && init?.method !== "DELETE") {
+        return jsonResponse({
           id: 1,
           title: "Test recipe",
           description: "",
@@ -109,10 +143,16 @@ describe("App routes", () => {
           servings: null,
           created_at: "2026-01-01T00:00:00Z",
           ingredients: [],
-        }),
-      )
-      .mockResolvedValueOnce(jsonResponse(null, 204))
-      .mockResolvedValueOnce(jsonResponse([]));
+        });
+      }
+      if (path.endsWith("/nutrition")) {
+        return jsonResponse({ detail: "Nutrition has not been calculated" }, 404);
+      }
+      if (init?.method === "DELETE") {
+        return jsonResponse(null, 204);
+      }
+      return jsonResponse([]);
+    });
 
     render(
       <MemoryRouter initialEntries={["/recipes/1"]}>
@@ -125,5 +165,55 @@ describe("App routes", () => {
 
     expect(confirm).toHaveBeenCalledWith("Delete this recipe?");
     expect(await screen.findByText("No recipes yet.")).toBeVisible();
+  });
+
+  it("opens the registered account page and signs out to signup", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (input) => {
+      const path = String(input);
+      if (path.endsWith("/api/auth/session")) {
+        return jsonResponse({
+          account_type: "registered",
+          email: "cook@example.com",
+          csrf_token: "registered-csrf-token",
+          google_enabled: false,
+        });
+      }
+      if (path.endsWith("/api/auth/logout")) {
+        return jsonResponse({
+          account_type: "anonymous",
+          email: null,
+          csrf_token: "new-guest-csrf-token",
+          google_enabled: false,
+        });
+      }
+      return jsonResponse([]);
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/my-recipes"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByRole("link", { name: "Account" }));
+    expect(await screen.findByRole("heading", { name: "Your account" })).toBeVisible();
+    expect(screen.getByText("cook@example.com")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Create an account" }),
+    ).toBeVisible();
+    const navigation = within(
+      screen.getByRole("navigation", { name: "Main navigation" }),
+    );
+    expect(navigation.getByRole("link", { name: "Account" })).toBeVisible();
+    expect(navigation.queryByRole("link", { name: "Log in" })).not.toBeInTheDocument();
+    const logout = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/api/auth/logout"),
+    );
+    expect(new Headers(logout?.[1]?.headers).get("X-CSRF-Token")).toBe(
+      "registered-csrf-token",
+    );
   });
 });

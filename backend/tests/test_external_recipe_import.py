@@ -60,6 +60,59 @@ def test_importing_same_meal_is_idempotent(client, monkeypatch) -> None:
     assert len(client.get("/api/recipes").json()) == 1
 
 
+def test_same_external_meal_can_be_imported_by_two_private_owners(
+    client, monkeypatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(TheMealDbClient, "get", lambda self, meal_id: _meal(meal_id))
+    first = client.post("/api/external-recipes/id/52771/import")
+    assert first.status_code == 201
+
+    other_owner = TestClient(client.app)
+    with other_owner:
+        session = other_owner.get("/api/auth/session")
+        other_owner.headers["X-CSRF-Token"] = session.json()["csrf_token"]
+        second = other_owner.post("/api/external-recipes/id/52771/import")
+        assert second.status_code == 201
+        assert second.json()["id"] != first.json()["id"]
+        assert len(other_owner.get("/api/recipes").json()) == 1
+
+    assert len(client.get("/api/recipes").json()) == 1
+
+
+def test_guest_import_duplicate_is_removed_when_guest_logs_into_existing_owner(
+    client, monkeypatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(TheMealDbClient, "get", lambda self, meal_id: _meal(meal_id))
+    owner_client = TestClient(client.app)
+    with owner_client:
+        owner_session = owner_client.get("/api/auth/session")
+        owner_client.headers["X-CSRF-Token"] = owner_session.json()["csrf_token"]
+        registration = owner_client.post(
+            "/api/auth/register",
+            json={"email": "owner@example.com", "password": "a-very-long-password"},
+        )
+        assert registration.status_code == 201
+        owner_client.headers["X-CSRF-Token"] = registration.json()["csrf_token"]
+        owner_recipe = owner_client.post("/api/external-recipes/id/52771/import")
+        assert owner_recipe.status_code == 201
+
+        guest_recipe = client.post("/api/external-recipes/id/52771/import")
+        assert guest_recipe.status_code == 201
+        assert guest_recipe.json()["id"] != owner_recipe.json()["id"]
+
+        login = client.post(
+            "/api/auth/login",
+            json={"email": "owner@example.com", "password": "a-very-long-password"},
+        )
+        assert login.status_code == 200
+        assert len(client.get("/api/recipes").json()) == 1
+        assert client.get("/api/recipes").json()[0]["id"] == owner_recipe.json()["id"]
+
+
 def test_import_unknown_meal_returns_404(client, monkeypatch) -> None:
     monkeypatch.setattr(TheMealDbClient, "get", lambda self, _meal_id: None)
 

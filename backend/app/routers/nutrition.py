@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models, schemas
+from app.auth import AuthContext, get_current_identity, verify_csrf_dependency
 from app.database import get_db
 from app.integrations.fineli.factory import get_fineli_client
 from app.integrations.fineli.local_client import FineliFoodNotFound
@@ -76,8 +77,13 @@ def _default_source() -> dict[str, Any]:
     }
 
 
-def _get_recipe(recipe_id: int, db: Session) -> models.Recipe:
-    recipe = db.get(models.Recipe, recipe_id)
+def _get_recipe(recipe_id: int, db: Session, owner_id: int) -> models.Recipe:
+    recipe = db.scalar(
+        select(models.Recipe).where(
+            models.Recipe.id == recipe_id,
+            models.Recipe.owner_id == owner_id,
+        )
+    )
     if recipe is None:
         raise HTTPException(404, "Recipe not found")
     return recipe
@@ -183,14 +189,17 @@ def _response(
 
 
 @router.get("/{recipe_id}/nutrition", response_model=schemas.NutritionResponse)
-def get_nutrition(recipe_id: int, db: Session = Depends(get_db)):
+def get_nutrition(
+    recipe_id: int,
+    db: Session = Depends(get_db),
+    identity: AuthContext = Depends(get_current_identity),
+):
+    recipe = _get_recipe(recipe_id, db, identity.user.id)
     fact = db.scalar(
         select(models.NutritionFact).where(models.NutritionFact.recipe_id == recipe_id)
     )
     if fact is None:
-        _get_recipe(recipe_id, db)
         raise HTTPException(404, "Nutrition has not been calculated")
-    recipe = _get_recipe(recipe_id, db)
     run = db.get(models.NutritionCalculationRun, fact.run_id)
     if run is None:
         raise HTTPException(500, "Nutrition calculation history is missing")
@@ -203,15 +212,21 @@ def get_nutrition(recipe_id: int, db: Session = Depends(get_db)):
         is not None
     )
     if recipe.ingredients and (run.calculation_version != "2" or not has_results):
-        return recalculate_nutrition(recipe_id, db)
+        return recalculate_nutrition(recipe_id, db, identity)
     return _response(recipe, run, fact, db)
 
 
 @router.post(
-    "/{recipe_id}/nutrition/recalculate", response_model=schemas.NutritionResponse
+    "/{recipe_id}/nutrition/recalculate",
+    response_model=schemas.NutritionResponse,
+    dependencies=[Depends(verify_csrf_dependency)],
 )
-def recalculate_nutrition(recipe_id: int, db: Session = Depends(get_db)):
-    recipe = _get_recipe(recipe_id, db)
+def recalculate_nutrition(
+    recipe_id: int,
+    db: Session = Depends(get_db),
+    identity: AuthContext = Depends(get_current_identity),
+):
+    recipe = _get_recipe(recipe_id, db, identity.user.id)
     if not recipe.ingredients:
         raise HTTPException(422, "Recipe needs at least one ingredient")
     run = models.NutritionCalculationRun(

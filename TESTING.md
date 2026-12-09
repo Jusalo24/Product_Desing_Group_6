@@ -85,6 +85,25 @@ search, recipe detail matching, nutrition display, and basic error handling.
 `npm run build` runs `tsc -b` and creates a Vite production build. It checks
 TypeScript compilation and bundling separately from browser behavior.
 
+### Authenticated end-to-end smoke test
+
+The regular backend tests use an isolated SQLite database. To exercise the
+running PostgreSQL-backed API with an existing registered account, start the
+backend and set credentials in the current PowerShell session (do not put them
+in source files):
+
+```powershell
+$env:E2E_ACCOUNT_EMAIL = "your-account@example.com"
+$env:E2E_ACCOUNT_PASSWORD = "<account password>"
+python -m pytest tests\test_auth_e2e.py -q
+```
+
+Run this from `backend/`. The test signs in, verifies the registered session and
+recipe-list endpoint, signs out, and confirms the session is anonymous again.
+It does not create, edit, or delete recipes. Without both credential environment
+variables, pytest skips this test. Set `E2E_API_BASE_URL` to use an API host
+other than `http://127.0.0.1:8000`.
+
 ## To do
 
 - [ ] Add frontend tests for auto-match loading/failure and retry interactions.
