@@ -64,7 +64,7 @@ function AppContent() {
       <main className="container">
         <Routes>
           <Route path="/" element={<MealSearchPage />} />
-          <Route path="/meals/search" element={<MealSearchPage />} />
+          <Route path="/meals/search" element={<MealSearchPage browseMode />} />
           <Route path="/my-recipes" element={<RecipeListPage />} />
           <Route path="/my-recipes/new" element={<RecipeFormPage />} />
           <Route path="/new" element={<RecipeFormPage />} />

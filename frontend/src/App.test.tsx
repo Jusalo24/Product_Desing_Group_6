@@ -110,14 +110,23 @@ describe("App routes", () => {
     );
   });
 
-  it("keeps the meal-search route available", () => {
+  it("loads browsable recipes on the browse route", async () => {
     render(
       <MemoryRouter initialEntries={["/meals/search"]}>
         <App />
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole("heading", { name: "Dinner tonight" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Browse recipes" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("navigation", { name: "Browse by letter" }),
+    ).toBeVisible();
+    const browseCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/meals/browse"),
+    );
+    expect(browseCall?.[0]).toBe("/api/meals/browse?letter=a");
   });
 
   it("returns to saved recipes after deleting a recipe", async () => {

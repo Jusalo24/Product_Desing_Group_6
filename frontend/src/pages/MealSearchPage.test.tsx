@@ -365,4 +365,30 @@ describe("MealSearchPage", () => {
     expect(screen.getByText("Filter by nutrition")).toBeVisible();
     expect(screen.getByText("No limit")).toBeVisible();
   });
+
+  it("browses recipes by letter in browse mode", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/meals/search"]}>
+        <MealSearchPage browseMode />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("heading", { name: meal.name })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Show nutrition per 100 g" }),
+    ).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/meals/browse?letter=a",
+      expect.any(Object),
+    );
+
+    await user.click(screen.getByRole("button", { name: "B" }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/meals/browse?letter=b",
+        expect.any(Object),
+      );
+    });
+  });
 });

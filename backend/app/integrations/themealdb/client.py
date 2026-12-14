@@ -92,6 +92,9 @@ class TheMealDbClient:
     def search(self, query: str) -> list[dict[str, Any]]:
         return self._meals("search.php", {"s": query})
 
+    def browse_by_letter(self, letter: str) -> list[dict[str, Any]]:
+        return self._meals("search.php", {"f": letter})
+
     def get(self, external_id: str) -> dict[str, Any] | None:
         meals = self._meals("lookup.php", {"i": external_id})
         return meals[0] if meals else None

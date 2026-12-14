@@ -31,6 +31,7 @@ export default function RecipeDetailPage() {
   const navigate = useNavigate();
   const [recipe, setRecipe] = useState<Recipe | null>(null);
   const [nutrition, setNutrition] = useState<NutritionResponse | null>(null);
+  const [showPer100g, setShowPer100g] = useState(false);
   const [nutritionLoading, setNutritionLoading] = useState(false);
   const [nutritionError, setNutritionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +75,7 @@ export default function RecipeDetailPage() {
     let active = true;
     setRecipe(null);
     setNutrition(null);
+    setShowPer100g(false);
     setError(null);
     setNutritionError(null);
     setMenuOpen(false);
@@ -330,13 +332,33 @@ export default function RecipeDetailPage() {
   if (error) return <p className="error">Could not load recipe: {error}</p>;
   if (!recipe) return <p>Loading…</p>;
 
+  const totalIncludedGrams = (nutrition?.ingredient_results ?? []).reduce(
+    (sum, item) =>
+      item.status === "included" &&
+      item.quantity_grams != null &&
+      item.quantity_grams > 0
+        ? sum + item.quantity_grams
+        : sum,
+    0,
+  );
+  const per100gFactor =
+    showPer100g && totalIncludedGrams > 0 ? 100 / totalIncludedGrams : null;
   const coreNutrients = buildCoreNutrients(
     nutrition?.values,
     nutrition?.per_serving_values,
+    per100gFactor,
   );
-  const micronutrients = (nutrition?.detailed_totals ?? []).filter(
-    (nutrient) => !MACRO_COMPONENT_CODES.has(nutrient.code),
-  );
+  const micronutrients = (nutrition?.detailed_totals ?? [])
+    .filter((nutrient) => !MACRO_COMPONENT_CODES.has(nutrient.code))
+    .map((nutrient) =>
+      per100gFactor != null
+        ? {
+            ...nutrient,
+            value: nutrient.value * per100gFactor,
+            per_serving: null,
+          }
+        : nutrient,
+    );
   const micronutrientGroups = groupNutrients(micronutrients);
 
   return (
@@ -578,6 +600,18 @@ export default function RecipeDetailPage() {
               <p className="eyebrow">Powered by Fineli</p>
               <h2 id="nutrition-heading">Nutrition</h2>
             </div>
+            {nutrition &&
+              nutrition.coverage.included_ingredients > 0 &&
+              totalIncludedGrams > 0 && (
+                <button
+                  type="button"
+                  className={`button secondary nutrition-mode-button${showPer100g ? " nutrition-mode-button--active" : ""}`}
+                  aria-pressed={showPer100g}
+                  onClick={() => setShowPer100g((current) => !current)}
+                >
+                  Per 100 g
+                </button>
+              )}
           </div>
           <p>
             Approximate nutrition estimate based on confirmed Fineli matches and supported
@@ -593,6 +627,12 @@ export default function RecipeDetailPage() {
                 </p>
               ) : (
                 <>
+                  {per100gFactor != null && (
+                    <p className="muted-copy">
+                      Values per 100 g (based on {formatNutrient(totalIncludedGrams, "g")} of
+                      included ingredients).
+                    </p>
+                  )}
                   <ul className="nutrition-facts" aria-label="Nutrition summary">
                     {coreNutrients.map((row) => (
                       <li
@@ -754,12 +794,17 @@ type CoreNutrientRow = {
 function buildCoreNutrients(
   values: Record<string, number | null> | undefined,
   perServing: Record<string, number | null> | undefined | null,
+  scaleFactor: number | null = null,
 ): CoreNutrientRow[] {
   if (!values) return [];
   const rows: CoreNutrientRow[] = [];
+  const scale = (value: number | null | undefined): number | null => {
+    if (value == null) return null;
+    return scaleFactor != null ? value * scaleFactor : value;
+  };
 
-  const kcal = values.energy_kcal;
-  const kj = values.energy_kj;
+  const kcal = scale(values.energy_kcal);
+  const kj = scale(values.energy_kj);
   if (kcal != null || kj != null) {
     const totalText =
       kcal != null && kj != null
@@ -767,8 +812,8 @@ function buildCoreNutrients(
         : kcal != null
           ? formatNutrient(kcal, "kcal")
           : formatNutrient(kj as number, "kJ");
-    const psKcal = perServing?.energy_kcal;
-    const psKj = perServing?.energy_kj;
+    const psKcal = scaleFactor == null ? perServing?.energy_kcal : null;
+    const psKj = scaleFactor == null ? perServing?.energy_kj : null;
     const perServingText =
       psKcal != null
         ? formatNutrient(psKcal, "kcal")
@@ -779,9 +824,9 @@ function buildCoreNutrients(
   }
 
   for (const spec of CORE_NUTRIENT_ROWS) {
-    const val = values[spec.key];
+    const val = scale(values[spec.key]);
     if (val == null) continue;
-    const ps = perServing?.[spec.key];
+    const ps = scaleFactor == null ? perServing?.[spec.key] : null;
     rows.push({
       key: spec.key,
       label: spec.label,

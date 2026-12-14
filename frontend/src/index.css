@@ -200,6 +200,31 @@ a:hover {
   line-height: 1.5;
 }
 
+.browse-letters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-bottom: 1.25rem;
+}
+
+.browse-letter-button {
+  min-width: 2.1rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.nutrition-mode-button--active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.nutrition-mode-button--active:hover,
+.nutrition-mode-button--active:focus-visible {
+  background: var(--accent-hover, var(--accent));
+  color: white;
+}
+
 /* Italic note, e.g. data source credits */
 .source-note {
   margin-top: 2rem;
