@@ -206,6 +206,19 @@ a:hover {
   margin-bottom: 1rem;
 }
 
+.browse-letters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-bottom: 1.25rem;
+}
+
+.browse-letter-button {
+  min-width: 2.1rem;
+  padding: 0.35rem 0.5rem;
+}
+
 .nutrition-mode-button--active {
   border-color: var(--accent);
   background: var(--accent);

@@ -404,4 +404,27 @@ describe("MealSearchPage", () => {
       screen.getByText(/Estimate for whole recipe: 850 kcal · 16\.5 g protein/),
     ).toBeVisible();
   });
+
+  it("browses recipes by letter in browse mode", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/meals/search"]}>
+        <MealSearchPage browseMode />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("heading", { name: meal.name })).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/meals/browse?letter=a",
+      expect.any(Object),
+    );
+
+    await user.click(screen.getByRole("button", { name: "B" }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/meals/browse?letter=b",
+        expect.any(Object),
+      );
+    });
+  });
 });

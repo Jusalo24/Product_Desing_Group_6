@@ -120,6 +120,16 @@ def cached_search_meals(db: Session, query: str) -> list[dict]:
     )
 
 
+def cached_browse_meals(db: Session, letter: str) -> list[dict]:
+    normalized_letter = letter.strip().lower()
+    return _cached_meals(
+        db,
+        "browse",
+        {"letter": normalized_letter},
+        lambda: _call_meal(TheMealDbClient.browse_by_letter, normalized_letter),
+    )
+
+
 def _provider_error() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_502_BAD_GATEWAY,

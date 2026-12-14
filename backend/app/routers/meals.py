@@ -15,7 +15,7 @@ from app.integrations.fineli.matching import (
     normalize_ingredient_name,
 )
 from app.integrations.fineli.measure import convert_measure_to_grams
-from app.routers.external_recipes import cached_search_meals
+from app.routers.external_recipes import cached_browse_meals, cached_search_meals
 from app.routers.recipes import apply_fineli_match_to_ingredient
 
 router = APIRouter(prefix="/meals", tags=["meals"])
@@ -138,23 +138,7 @@ def _nutrition_preview(
     }
 
 
-@router.get("/search", response_model=list[schemas.MealSearchResult])
-def search_meals(
-    q: str = Query(min_length=1, max_length=100),
-    db: Session = Depends(get_db),
-):
-    query = q.strip()
-    if not query:
-        raise HTTPException(status_code=422, detail="Search query cannot be blank")
-
-    try:
-        meals = cached_search_meals(db, query)
-    except ExternalProviderError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail={"code": "external_provider_unavailable", "message": "External recipe provider unavailable"},
-        ) from exc
-
+def _format_meal_results(meals: list[dict[str, Any]], db: Session) -> list[dict[str, Any]]:
     all_ingredient_names = [
         ingredient["name"]
         for meal in meals
@@ -195,3 +179,39 @@ def search_meals(
         ]
     finally:
         fineli_client.close()
+
+
+@router.get("/search", response_model=list[schemas.MealSearchResult])
+def search_meals(
+    q: str = Query(min_length=1, max_length=100),
+    db: Session = Depends(get_db),
+):
+    query = q.strip()
+    if not query:
+        raise HTTPException(status_code=422, detail="Search query cannot be blank")
+
+    try:
+        meals = cached_search_meals(db, query)
+    except ExternalProviderError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "external_provider_unavailable", "message": "External recipe provider unavailable"},
+        ) from exc
+
+    return _format_meal_results(meals, db)
+
+
+@router.get("/browse", response_model=list[schemas.MealSearchResult])
+def browse_meals(
+    letter: str = Query(default="a", min_length=1, max_length=1, pattern="^[a-zA-Z]$"),
+    db: Session = Depends(get_db),
+):
+    try:
+        meals = cached_browse_meals(db, letter)
+    except ExternalProviderError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "external_provider_unavailable", "message": "External recipe provider unavailable"},
+        ) from exc
+
+    return _format_meal_results(meals, db)

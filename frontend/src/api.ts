@@ -86,6 +86,8 @@ export const api = {
   logout: () => request<AuthSession>("/auth/logout", { method: "POST" }),
   searchMeals: (query: string) =>
     request<unknown>(`/meals/search?q=${encodeURIComponent(query)}`),
+  browseMeals: (letter = "a") =>
+    request<unknown>(`/meals/browse?letter=${encodeURIComponent(letter)}`),
   searchIngredients: (query: string) =>
     request<FineliFood[]>(`/ingredients/search?q=${encodeURIComponent(query)}`),
   suggestIngredients: (query: string) => {

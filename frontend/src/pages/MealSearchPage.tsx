@@ -296,11 +296,19 @@ const FEATURED_RECIPES = [
 
 const MAX_RECIPE_CALORIES = 3000;
 const MAX_RECIPE_PROTEIN_G = 200;
+const BROWSE_LETTERS = "abcdefghijklmnopqrstuvwxyz".split("");
 
-export default function MealSearchPage() {
+export default function MealSearchPage({
+  browseMode = false,
+}: {
+  browseMode?: boolean;
+}) {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const query = (params.get("q") ?? "").trim();
+  const rawLetter = (params.get("letter") ?? "a").trim().toLowerCase();
+  const browseLetter = /^[a-z]$/.test(rawLetter) ? rawLetter : "a";
+  const isBrowsing = browseMode && !query;
   const [meals, setMeals] = useState<Meal[]>([]);
   const [selectedMeal, setSelectedMeal] = useState<Meal | null>(null);
   const [loading, setLoading] = useState(false);
@@ -404,7 +412,7 @@ export default function MealSearchPage() {
   useEffect(() => {
     resetNutritionFilters();
     setSaveError("");
-    if (!query) {
+    if (!query && !isBrowsing) {
       setMeals([]);
       setSelectedMeal(null);
       setError("");
@@ -414,14 +422,16 @@ export default function MealSearchPage() {
 
     let cancelled = false;
 
-    async function searchMeals(searchTerm: string) {
+    async function loadMeals() {
       setLoading(true);
       setError("");
       setMeals([]);
       setSelectedMeal(null);
 
       try {
-        const body = await api.searchMeals(searchTerm);
+        const body = isBrowsing
+          ? await api.browseMeals(browseLetter)
+          : await api.searchMeals(query);
         if (!Array.isArray(body) || !body.every(isMeal)) {
           throw new Error("TheMealDB returned an unexpected response.");
         }
@@ -429,7 +439,11 @@ export default function MealSearchPage() {
 
         setMeals(body);
         if (body.length === 0) {
-          setError("No recipes found. Try another search term.");
+          setError(
+            isBrowsing
+              ? `No recipes found starting with “${browseLetter.toUpperCase()}”. Try another letter.`
+              : "No recipes found. Try another search term.",
+          );
         }
       } catch (err) {
         if (cancelled) return;
@@ -444,13 +458,13 @@ export default function MealSearchPage() {
       }
     }
 
-    void searchMeals(query);
+    void loadMeals();
     return () => {
       cancelled = true;
     };
-  }, [query]);
+  }, [query, isBrowsing, browseLetter]);
 
-  if (!query) {
+  if (!query && !isBrowsing) {
     return (
       <section>
         <h1 className="section-title">
@@ -480,8 +494,24 @@ export default function MealSearchPage() {
   return (
     <section>
       <h1 className="section-title">
-        <span>Results for “{query}”</span>
+        <span>{isBrowsing ? "Browse recipes" : `Results for “${query}”`}</span>
       </h1>
+
+      {isBrowsing && (
+        <nav className="browse-letters" aria-label="Browse by letter">
+          {BROWSE_LETTERS.map((letter) => (
+            <button
+              key={letter}
+              type="button"
+              className={`button secondary browse-letter-button${letter === browseLetter ? " nutrition-mode-button--active" : ""}`}
+              aria-pressed={letter === browseLetter}
+              onClick={() => setParams({ letter })}
+            >
+              {letter.toUpperCase()}
+            </button>
+          ))}
+        </nav>
+      )}
 
       <details
         className="nutrition-filters panel"
