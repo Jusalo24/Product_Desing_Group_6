@@ -636,4 +636,82 @@ describe("RecipeDetailPage ingredient matching", () => {
       screen.getByRole("button", { name: "Use Extra virgin olive oil" }),
     ).toBeVisible();
   });
+
+  it("toggles nutrition facts between whole recipe and per 100 g", async () => {
+    const user = userEvent.setup();
+    const estimate200g: NutritionResponse = {
+      ...partialEstimate,
+      values: {
+        ...partialEstimate.values,
+        energy_kcal: 400,
+        energy_kj: 1673.6,
+        protein_g: 20,
+        carbohydrates_g: 50,
+        fat_g: 10,
+      },
+      detailed_totals: [
+        ...partialEstimate.detailed_totals,
+        { code: "CA", name: "Calcium", unit: "mg", value: 120, group: "Minerals", per_serving: 60 },
+      ],
+      ingredient_results: [
+        {
+          ingredient_id: 9,
+          ingredient_name: "olive oil",
+          fineli_id: "100",
+          fineli_name: "Olive oil",
+          quantity_grams: 200,
+          status: "included",
+          reason: null,
+          nutrients: [
+            {
+              code: "ENERC",
+              name: "Energy",
+              unit: "kcal",
+              value: 400,
+              group: "Energy",
+              per_serving: 200,
+            },
+          ],
+        },
+      ],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/recipes/3")) return jsonResponse(recipe);
+      if (url.endsWith("/api/recipes/3/nutrition")) return jsonResponse(estimate200g);
+      return jsonResponse({}, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/recipes/3"]}>
+        <Routes>
+          <Route path="/recipes/:id" element={<RecipeDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const summary = await screen.findByRole("list", { name: "Nutrition summary" });
+    expect(within(summary).getByText("400 kcal (1673.6 kJ)")).toBeVisible();
+    expect(within(summary).getByText("20 g")).toBeVisible();
+
+    const toggle = screen.getByRole("button", { name: "Per 100 g" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByText(/Values per 100 g \(based on 200 g of included ingredients\)\./),
+    ).toBeVisible();
+    expect(within(summary).getByText("200 kcal (836.8 kJ)")).toBeVisible();
+    expect(within(summary).getByText("10 g")).toBeVisible();
+    expect(within(summary).queryByText(/per serving:/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("Vitamins & minerals (1)"));
+    expect(screen.getByText("60 mg")).toBeVisible();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(within(summary).getByText("400 kcal (1673.6 kJ)")).toBeVisible();
+  });
 });

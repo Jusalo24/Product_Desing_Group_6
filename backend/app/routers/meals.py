@@ -42,6 +42,7 @@ def _nutrition_preview(
 ) -> dict[str, Any]:
     totals = {field: 0.0 for field in PREVIEW_NUTRIENTS}
     metric_ingredients = {field: 0 for field in PREVIEW_NUTRIENTS}
+    total_grams = 0.0
     included = 0
     negligible = 0
     ingredients = meal.get("ingredients", [])
@@ -98,10 +99,14 @@ def _nutrition_preview(
         grams = float(ingredient.quantity) * (1000 if ingredient.unit == "kg" else 1)
         nutrients = food.get("nutrients_per_100g", {})
         values = {field: nutrients.get(field) for field in PREVIEW_NUTRIENTS}
+        contributed = False
         for field, value in values.items():
             if value is not None:
                 totals[field] += float(value) * grams / 100
                 metric_ingredients[field] += 1
+                contributed = True
+        if contributed:
+            total_grams += grams
         if values["energy_kcal"] is not None and values["protein_g"] is not None:
             included += 1
 
@@ -117,6 +122,7 @@ def _nutrition_preview(
             response_field: totals[field] if metric_ingredients[field] else None
             for field, response_field in PREVIEW_NUTRIENTS.items()
         },
+        "totalGrams": round(total_grams, 2) if total_grams > 0 else None,
         "completeFor": {
             response_field: measurable > 0
             and metric_ingredients[field] == measurable

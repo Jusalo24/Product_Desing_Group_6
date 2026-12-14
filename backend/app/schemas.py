@@ -217,6 +217,7 @@ class MealSearchNutritionPreview(BaseModel):
     sugars_g: float | None = Field(default=None, alias="sugarsG")
     saturated_fat_g: float | None = Field(default=None, alias="saturatedFatG")
     salt_g: float | None = Field(default=None, alias="saltG")
+    total_grams: float | None = Field(default=None, alias="totalGrams")
     complete_for: MealSearchNutrientCompleteness = Field(alias="completeFor")
     coverage: NutritionCoverage
     status: Literal["complete", "partial", "unavailable"]
