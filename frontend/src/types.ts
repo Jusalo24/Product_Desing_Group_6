@@ -184,7 +184,6 @@ export interface MealNutritionPreview {
   sugarsG: number | null;
   saturatedFatG: number | null;
   saltG: number | null;
-  totalGrams?: number | null;
   completeFor: Record<MealNutrientKey, boolean>;
   coverage: {
     total_ingredients: number;

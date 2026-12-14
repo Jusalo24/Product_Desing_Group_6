@@ -115,11 +115,6 @@ function isNutritionPreview(value: unknown): value is MealNutritionPreview {
         typeof completeFor[key] === "boolean"
       );
     }) &&
-    (value.totalGrams === undefined ||
-      value.totalGrams === null ||
-      (typeof value.totalGrams === "number" &&
-        Number.isFinite(value.totalGrams) &&
-        value.totalGrams >= 0)) &&
     typeof coverage.total_ingredients === "number" &&
     Number.isInteger(coverage.total_ingredients) &&
     coverage.total_ingredients >= 0 &&
@@ -164,47 +159,19 @@ function isMeal(value: unknown): value is Meal {
   );
 }
 
-function scalePreviewNutrient(
-  value: number | null,
-  totalGrams: number | null | undefined,
-  per100g: boolean,
-): number | null {
-  if (value === null) return null;
-  if (!per100g) return value;
-  if (totalGrams == null || totalGrams <= 0) return null;
-  return (value * 100) / totalGrams;
-}
-
-function getNutritionLabel(
-  preview: MealNutritionPreview,
-  showPer100g = false,
-): string {
+function getNutritionLabel(preview: MealNutritionPreview): string {
   if (preview.status === "unavailable") {
     return "Fineli nutrition estimate unavailable";
   }
-  if (showPer100g && (preview.totalGrams == null || preview.totalGrams <= 0)) {
-    return "Fineli per 100 g estimate unavailable";
-  }
-  const scaledEnergy = scalePreviewNutrient(
-    preview.energyKcal,
-    preview.totalGrams,
-    showPer100g,
-  );
-  const scaledProtein = scalePreviewNutrient(
-    preview.proteinG,
-    preview.totalGrams,
-    showPer100g,
-  );
   const energy =
-    scaledEnergy === null
+    preview.energyKcal === null
       ? "calories unavailable"
-      : `${Math.round(scaledEnergy)} kcal`;
+      : `${Math.round(preview.energyKcal)} kcal`;
   const protein =
-    scaledProtein === null
+    preview.proteinG === null
       ? "protein unavailable"
-      : `${scaledProtein.toFixed(1)} g protein`;
-  const scope = showPer100g ? "per 100 g" : "for whole recipe";
-  return `${preview.status === "partial" ? "Partial estimate" : "Estimate"} ${scope}: ${energy} · ${protein}`;
+      : `${preview.proteinG.toFixed(1)} g protein`;
+  return `${preview.status === "partial" ? "Partial estimate" : "Estimate"} for whole recipe: ${energy} · ${protein}`;
 }
 
 function getCoverageLabel(preview: MealNutritionPreview): string {
@@ -232,33 +199,21 @@ function formatNutrientValue(value: number): string {
 
 function AdvancedNutritionDetails({
   preview,
-  showPer100g = false,
 }: {
   preview: MealNutritionPreview;
-  showPer100g?: boolean;
 }) {
   return (
     <details className="advanced-nutrition-details">
-      <summary>
-        {showPer100g
-          ? "Advanced nutrition details (per 100 g)"
-          : "Advanced nutrition details"}
-      </summary>
+      <summary>Advanced nutrition details</summary>
       <ul>
         {ADVANCED_NUTRIENT_FILTERS.map((filter) => {
-          const value = scalePreviewNutrient(
-            preview[filter.key],
-            preview.totalGrams,
-            showPer100g,
-          );
+          const value = preview[filter.key];
           return (
             <li key={filter.key}>
               {filter.nutrientLabel}:{" "}
               {value === null
                 ? "Unavailable"
                 : `${formatNutrientValue(value)} g${
-                    showPer100g ? " / 100 g" : ""
-                  }${
                     preview.completeFor[filter.key]
                       ? ""
                       : " (partial; not filterable)"
@@ -320,7 +275,6 @@ export default function MealSearchPage({
   const [advancedNutrientFilters, setAdvancedNutrientFilters] = useState(
     INITIAL_ADVANCED_NUTRIENT_FILTERS,
   );
-  const [showPer100g, setShowPer100g] = useState(false);
   const selectedMealRef = useRef<HTMLElement>(null);
   const selectedMealHeadingRef = useRef<HTMLHeadingElement>(null);
 
@@ -625,17 +579,6 @@ export default function MealSearchPage({
         )}
       </details>
 
-      <div className="nutrition-display-toggle">
-        <button
-          type="button"
-          className={`button secondary nutrition-mode-button${showPer100g ? " nutrition-mode-button--active" : ""}`}
-          aria-pressed={showPer100g}
-          onClick={() => setShowPer100g((current) => !current)}
-        >
-          Show nutrition per 100 g
-        </button>
-      </div>
-
       {loading && <p role="status">Loading...</p>}
       {error && <p role="alert">{error}</p>}
 
@@ -666,14 +609,11 @@ export default function MealSearchPage({
               .join(" · ")}
           </p>
           <p className="nutrition-preview">
-            {getNutritionLabel(selectedMeal.nutritionPreview, showPer100g)}
+            {getNutritionLabel(selectedMeal.nutritionPreview)}
             <br />
             {getCoverageLabel(selectedMeal.nutritionPreview)}
           </p>
-          <AdvancedNutritionDetails
-            preview={selectedMeal.nutritionPreview}
-            showPer100g={showPer100g}
-          />
+          <AdvancedNutritionDetails preview={selectedMeal.nutritionPreview} />
           <p>
             <a
               href={`https://www.themealdb.com/meal/${encodeURIComponent(selectedMeal.id)}`}
@@ -756,14 +696,11 @@ export default function MealSearchPage({
               {[meal.category, meal.area].filter(Boolean).join(" · ")}
             </p>
             <p className="feature-card__meta nutrition-preview">
-              {getNutritionLabel(meal.nutritionPreview, showPer100g)}
+              {getNutritionLabel(meal.nutritionPreview)}
               <br />
               {getCoverageLabel(meal.nutritionPreview)}
             </p>
-            <AdvancedNutritionDetails
-              preview={meal.nutritionPreview}
-              showPer100g={showPer100g}
-            />
+            <AdvancedNutritionDetails preview={meal.nutritionPreview} />
             <button
               type="button"
               className="button secondary"

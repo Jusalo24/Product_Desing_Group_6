@@ -200,12 +200,6 @@ a:hover {
   line-height: 1.5;
 }
 
-.nutrition-display-toggle {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 1rem;
-}
-
 .browse-letters {
   display: flex;
   flex-wrap: wrap;

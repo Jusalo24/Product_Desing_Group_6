@@ -366,45 +366,6 @@ describe("MealSearchPage", () => {
     expect(screen.getByText("No limit")).toBeVisible();
   });
 
-  it("toggles nutrition display between whole recipe and per 100 g", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse([
-        {
-          ...meal,
-          nutritionPreview: {
-            ...meal.nutritionPreview,
-            totalGrams: 500,
-          },
-        },
-      ]),
-    );
-    renderPage();
-
-    expect(
-      await screen.findByText(/Estimate for whole recipe: 850 kcal · 16\.5 g protein/),
-    ).toBeVisible();
-
-    const toggle = screen.getByRole("button", { name: "Show nutrition per 100 g" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByText(/Estimate per 100 g: 170 kcal · 3\.3 g protein/),
-    ).toBeVisible();
-
-    await user.click(screen.getByText("Advanced nutrition details (per 100 g)"));
-    expect(screen.getByText("Carbohydrates: 20 g / 100 g")).toBeVisible();
-    expect(screen.getByText("Total fat: 4 g / 100 g")).toBeVisible();
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen.getByText(/Estimate for whole recipe: 850 kcal · 16\.5 g protein/),
-    ).toBeVisible();
-  });
-
   it("browses recipes by letter in browse mode", async () => {
     const user = userEvent.setup();
     render(
@@ -414,6 +375,9 @@ describe("MealSearchPage", () => {
     );
 
     expect(await screen.findByRole("heading", { name: meal.name })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Show nutrition per 100 g" }),
+    ).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/meals/browse?letter=a",
       expect.any(Object),
